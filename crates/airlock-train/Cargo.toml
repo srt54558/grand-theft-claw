@@ -1,0 +1,22 @@
+[package]
+name = "airlock-train"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+airlock-cleanroom = { path = "../airlock-cleanroom" }
+airlock-ledger = { path = "../airlock-ledger" }
+anyhow.workspace = true
+chrono.workspace = true
+clap.workspace = true
+crossterm.workspace = true
+hex.workspace = true
+ratatui.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

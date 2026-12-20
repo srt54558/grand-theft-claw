@@ -1,0 +1,52 @@
+# CleanRoom Airlock — Operator-Owned Master Security Boundary
+# Verified formally by openshell-prover (Z3 SMT) before Stage 4 Sovereign Merger can launch.
+version: 1
+
+filesystem_policy:
+  include_workdir: false
+  read_only:
+    - /usr
+    - /lib
+    - /lib64
+    - /etc/ssl
+    - /etc/resolv.conf
+    - /workspace/repo
+    - /workspace/pr_input.json
+    - /workspace/ledger_summary.json
+    - /cargo-cache
+  read_write:
+    - /tmp
+    - /workspace/target
+    - /workspace/scratch
+    - /workspace/stripped.json
+
+landlock:
+  compatibility: hard_requirement
+
+process:
+  run_as_user: "1000"
+  run_as_group: "1000"
+
+network_policies:
+  github_airlock_boundary:
+    endpoints:
+      - host: 127.0.0.1
+        port: 8089
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: GET
+              path: /repos/srt54558/macbox-gdk/pulls/*
+          - allow:
+              method: PUT
+              path: /repos/srt54558/macbox-gdk/pulls/*/merge
+          - allow:
+              method: POST
+              path: /repos/srt54558/macbox-gdk/issues/*/comments
+          - allow:
+              method: POST
+              path: /repos/srt54558/macbox-gdk/issues/*/labels
+    binaries:
+      - path: /usr/local/bin/airlock-merger
+      - path: /usr/bin/curl

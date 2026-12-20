@@ -1,0 +1,37 @@
+# Stage 3: Clean-Room Scanner & Minimal-Hunk Conflict Fixer
+# Zero GitHub credentials. Any resolved SHA must loop back to Stage 2 for fresh detonation.
+version: 1
+
+filesystem_policy:
+  include_workdir: false
+  read_only:
+    - /usr
+    - /lib
+    - /lib64
+    - /etc/ssl
+    - /etc/resolv.conf
+    - /workspace/repo
+  read_write:
+    - /workspace/scratch
+    - /tmp
+
+landlock:
+  compatibility: hard_requirement
+
+process:
+  run_as_user: "1000"
+  run_as_group: "1000"
+
+network_policies:
+  deepseek_conflict_fixer:
+    endpoints:
+      - host: api.opencode.ai
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: POST
+              path: /v1/chat/completions
+    binaries:
+      - path: /usr/local/bin/opencode

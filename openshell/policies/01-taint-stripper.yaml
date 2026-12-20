@@ -1,0 +1,37 @@
+# Stage 1: Untrusted PR Taint Stripper
+# Zero GitHub access, zero shell tools; restricted solely to OpenShell-mediated LLM inference.
+version: 1
+
+filesystem_policy:
+  include_workdir: false
+  read_only:
+    - /usr
+    - /lib
+    - /lib64
+    - /etc/ssl
+    - /etc/resolv.conf
+    - /workspace/pr_input.json
+  read_write:
+    - /workspace/stripped.json
+    - /tmp
+
+landlock:
+  compatibility: hard_requirement
+
+process:
+  run_as_user: "1000"
+  run_as_group: "1000"
+
+network_policies:
+  deepseek_inference:
+    endpoints:
+      - host: api.opencode.ai
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: POST
+              path: /v1/chat/completions
+    binaries:
+      - path: /usr/local/bin/opencode

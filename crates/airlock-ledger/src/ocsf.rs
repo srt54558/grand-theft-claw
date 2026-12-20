@@ -1,0 +1,172 @@
+use crate::Ledger;
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::fs::File;
+use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tracing::{info, warn};
+
+/// OCSF v1.8.0 security telemetry event subset emitted by OpenShell Gateway & Sandbox Supervisor.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OcsfEvent {
+    pub class_uid: u32,
+    #[serde(default)]
+    pub class_name: String,
+    #[serde(default)]
+    pub severity_id: u32,
+    #[serde(default)]
+    pub action_id: u32,
+    #[serde(default)]
+    pub disposition_id: u32,
+    #[serde(default)]
+    pub sandbox_id: String,
+    #[serde(default)]
+    pub sandbox_name: String,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub time: String,
+}
+
+impl OcsfEvent {
+    /// Returns true if this OCSF event represents a security violation that must taint the SHA.
+    /// - class_uid == 2004: Detection Finding (always a finding)
+    /// - class_uid == 4001: Network Activity (taints when blocked: action_id == 2 || disposition_id == 2)
+    /// - class_uid == 4002: HTTP Activity (taints when blocked: action_id == 2 || disposition_id == 2)
+    /// - class_uid == 1007: Process Activity (taints when blocked: action_id == 2 || disposition_id == 2)
+    pub fn is_tainting_finding(&self) -> bool {
+        match self.class_uid {
+            2004 => true,
+            4001 | 4002 | 1007 => self.action_id == 2 || self.disposition_id == 2,
+            _ => false,
+        }
+    }
+}
+
+/// Extract an OcsfEvent from either a raw JSONL line or an OpenShell supervisor
+/// `... OCSF-JSON {...}` line. Supports OpenShell v0.1.13 OCSF v1.8.0 paths:
+/// - `device.container.uid` / `device.container.name` (OpenShell Sandbox Supervisor)
+/// - `unmapped.sandbox_id` / `unmapped.sandbox_name` (OpenShell Gateway)
+/// - top-level `sandbox_id`
+pub fn parse_ocsf_line(line: &str) -> Option<OcsfEvent> {
+    let json_slice = if let Some(idx) = line.find("OCSF-JSON ") {
+        &line[idx + "OCSF-JSON ".len()..]
+    } else {
+        line
+    };
+    let v: Value = serde_json::from_str(json_slice.trim()).ok()?;
+    let class_uid = v.get("class_uid")?.as_u64()? as u32;
+    let class_name = v
+        .get("class_name")
+        .and_then(|s| s.as_str())
+        .unwrap_or("")
+        .to_string();
+    let severity_id = v.get("severity_id").and_then(|n| n.as_u64()).unwrap_or(0) as u32;
+    let action_id = v.get("action_id").and_then(|n| n.as_u64()).unwrap_or(0) as u32;
+    let disposition_id = v
+        .get("disposition_id")
+        .and_then(|n| n.as_u64())
+        .unwrap_or(0) as u32;
+    let sandbox_name = v
+        .pointer("/device/container/name")
+        .and_then(|s| s.as_str())
+        .or_else(|| v.pointer("/unmapped/sandbox_name").and_then(|s| s.as_str()))
+        .unwrap_or("")
+        .to_string();
+    let sandbox_id = v
+        .get("sandbox_id")
+        .and_then(|s| s.as_str())
+        .or_else(|| v.pointer("/device/container/name").and_then(|s| s.as_str()))
+        .or_else(|| v.pointer("/device/container/uid").and_then(|s| s.as_str()))
+        .or_else(|| v.pointer("/unmapped/sandbox_id").and_then(|s| s.as_str()))
+        .or_else(|| v.pointer("/container/uid").and_then(|s| s.as_str()))
+        .unwrap_or("")
+        .to_string();
+    let message = v
+        .get("message")
+        .and_then(|s| s.as_str())
+        .or_else(|| v.pointer("/finding_info/title").and_then(|s| s.as_str()))
+        .unwrap_or("")
+        .to_string();
+    let time = v
+        .get("time")
+        .map(|t| t.to_string())
+        .unwrap_or_default();
+
+    Some(OcsfEvent {
+        class_uid,
+        class_name,
+        severity_id,
+        action_id,
+        disposition_id,
+        sandbox_id,
+        sandbox_name,
+        message,
+        time,
+    })
+}
+
+/// Synchronously ingest all new lines from an OCSF JSONL file starting at `offset`,
+/// returning the updated byte offset and count of tainting findings applied.
+pub fn ingest_ocsf_file(ledger: &Ledger, path: &Path, offset: u64) -> Result<(u64, u64)> {
+    if !path.exists() {
+        return Ok((offset, 0));
+    }
+    let mut file = File::open(path)?;
+    let len = file.metadata()?.len();
+    let start = if len < offset { 0 } else { offset };
+    file.seek(SeekFrom::Start(start))?;
+
+    let mut reader = BufReader::new(file);
+    let mut pos = start;
+    let mut findings = 0u64;
+    let mut line = String::new();
+
+    loop {
+        line.clear();
+        let n = reader.read_line(&mut line)?;
+        if n == 0 {
+            break;
+        }
+        pos += n as u64;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(ev) = parse_ocsf_line(trimmed) {
+            if ev.is_tainting_finding() && !ev.sandbox_id.is_empty() {
+                let summary = format!("[OCSF {}] {}", ev.class_uid, ev.message);
+                ledger.record_ocsf_finding(&ev.sandbox_id, ev.class_uid, &summary)?;
+                if !ev.sandbox_name.is_empty() && ev.sandbox_name != ev.sandbox_id {
+                    ledger.record_ocsf_finding(&ev.sandbox_name, ev.class_uid, &summary)?;
+                }
+                findings += 1;
+            }
+        }
+    }
+    Ok((pos, findings))
+}
+
+/// Continuously tail `/var/lib/airlock/ocsf-events.jsonl` in the background.
+pub async fn spawn_ocsf_tailer(db_path: PathBuf, ocsf_path: PathBuf) {
+    tokio::spawn(async move {
+        let mut offset = 0u64;
+        loop {
+            match Ledger::open(&db_path) {
+                Ok(ledger) => match ingest_ocsf_file(&ledger, &ocsf_path, offset) {
+                    Ok((new_offset, count)) => {
+                        if count > 0 {
+                            info!(findings = count, "OCSF tailer tainted sandbox(es) in ledger");
+                        }
+                        offset = new_offset;
+                    }
+                    Err(e) => warn!(error = %e, "OCSF tailer read error"),
+                },
+                Err(e) => warn!(error = %e, "OCSF tailer ledger open error"),
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    });
+}

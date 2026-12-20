@@ -1,0 +1,18 @@
+[package]
+name = "mock-github"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+airlock-gate = { path = "../airlock-gate" }
+anyhow.workspace = true
+axum.workspace = true
+chrono.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tonic.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

@@ -1,0 +1,24 @@
+# Stage 2: Zero-Egress Nuclear Detonator (KVM MicroVM + Hard Landlock)
+# Empty network allowlist: ANY socket attempt triggers OCSF 2004/4001 and taints the SHA.
+version: 1
+
+filesystem_policy:
+  include_workdir: false
+  read_only:
+    - /usr
+    - /lib
+    - /lib64
+    - /workspace/repo
+    - /cargo-cache
+  read_write:
+    - /tmp
+    - /workspace/target
+
+landlock:
+  compatibility: hard_requirement
+
+process:
+  run_as_user: "1000"
+  run_as_group: "1000"
+
+network_policies: {}

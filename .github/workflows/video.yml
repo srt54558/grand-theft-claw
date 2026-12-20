@@ -1,0 +1,19 @@
+name: Publish demo player
+on: workflow_dispatch
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: curl --fail --location --retry 3 https://github.com/srt54558/cleanroom-airlock/releases/download/v0.1.0/CleanRoom-Airlock.mp4 -o site/demo.mp4
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
