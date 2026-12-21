@@ -2,7 +2,7 @@
 
 A Rust build script can open an outbound TCP connection, swallow the error, and still pass every unit test. Would you let an autonomous agent merge that commit?
 
-[Watch the 2:05 demo](https://srt54558.github.io/cleanroom-airlock/) · [Download MP4](https://github.com/srt54558/cleanroom-airlock/releases/download/v0.2.0/CleanRoom-Airlock.mp4)
+[Watch the 2:21 demo](https://srt54558.github.io/cleanroom-airlock/) · [Download MP4](https://github.com/srt54558/cleanroom-airlock/releases/download/v0.1.0/CleanRoom-Airlock.mp4)
 
 **CleanRoom Airlock** is a witness-gated autonomous merge train built for **OpenClaw** and **NVIDIA OpenShell**. Every untrusted PR is built and tested inside its own **disposable OpenShell KVM MicroVM** (`libkrun` on `/dev/kvm`, guest Linux `6.18.67`, `landlock: hard_requirement`, `network_policies: {}`, non-root UID 1000, zero Docker, zero host filesystem access). Every `PUT /merge` executes from a separate **Stage 4 KVM MicroVM** wired to a real **OpenShell Provider** (`github-airlock`) and a fail-closed Rust gRPC Supervisor Middleware (`airlock-gate`). The LLM (`DeepSeek 4.1 Flash` via OpenCode) summarizes PR intent and resolves merge conflicts, but **cannot award itself detonation, clean-room, or policy proofs — and never sees the real merge token**.
 
