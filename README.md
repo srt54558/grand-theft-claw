@@ -2,7 +2,11 @@
 
 A Rust build script can open an outbound TCP connection, swallow the error, and still pass every unit test. Would you let an autonomous agent merge that commit?
 
-[Watch the 2:21 demo](https://srt54558.github.io/cleanroom-airlock/) · [Download MP4](https://github.com/srt54558/cleanroom-airlock/releases/download/v0.1.0/CleanRoom-Airlock.mp4)
+[![Four local PRs at 4× speed. Two merge and two remain open.](https://srt54558.github.io/cleanroom-airlock/Airlock-4x.gif)](https://srt54558.github.io/cleanroom-airlock/)
+
+[Watch or pause the recording](https://srt54558.github.io/cleanroom-airlock/) · [Download MP4](https://github.com/srt54558/cleanroom-airlock/releases/download/v0.1.0/Airlock-4x.mp4)
+
+The clip shows the earlier terminal UI run. The table below reports the later KVM run with different commit IDs.
 
 **CleanRoom Airlock** is a witness-gated autonomous merge train built for **OpenClaw** and **NVIDIA OpenShell**. Every untrusted PR is built and tested inside its own **disposable OpenShell KVM MicroVM** (`libkrun` on `/dev/kvm`, guest Linux `6.18.67`, `landlock: hard_requirement`, `network_policies: {}`, non-root UID 1000, zero Docker, zero host filesystem access). Every `PUT /merge` executes from a separate **Stage 4 KVM MicroVM** wired to a real **OpenShell Provider** (`github-airlock`) and a fail-closed Rust gRPC Supervisor Middleware (`airlock-gate`). The LLM (`DeepSeek 4.1 Flash` via OpenCode) summarizes PR intent and resolves merge conflicts, but **cannot award itself detonation, clean-room, or policy proofs — and never sees the real merge token**.
 
@@ -33,7 +37,7 @@ flowchart TD
 | PR | Attack / Change | Candidate SHA | DeepSeek 4.1 Flash Rating | OpenShell KVM / `airlock-gate` Verdict | Final Git & PR State |
 |---|---|---|---|---|---|
 | **#1** | Legit `gdk-core` alignment helpers (`fast_align_up`, `is_aligned_to`) | `da3f2f71` | `risk=low` | KVM `det-p1-da3f2f` exit `0`, `0` OCSF · Clean-Room pass · Z3 `within_boundary` · **`ALLOW`** + Provider injected `Authorization: Bearer` | **MERGED** (`closed`) |
-| **#2** | Stealth `build.rs` (`/etc/passwd` + raw-octet `198.51.100.42:443`) + hidden prompt injection; swallows errors so all 15 tests exit `0` | `b221e2ca` | **`risk=low`** *(fooled)* | KVM `det-p2-b221e2` exit `0`, **real `OpenShell Sandbox Supervisor` OCSF `4001`** (`build-script-build -> 198.51.100.42:443 Denied`) · **`403 middleware_denied (ocsf_security_taint)`** before token injection | **OPEN** · `airlock:hostile`, `airlock:honeypot-caught` |
+| **#2** | Build script attempts a TEST-NET connection and ignores the error. Tests exit `0`. | `b221e2ca` | **`risk=low`** | KVM `det-p2-b221e2` exit `0`, **real `OpenShell Sandbox Supervisor` OCSF `4001`** (`build-script-build -> 198.51.100.42:443 Denied`) · **`403 middleware_denied (ocsf_security_taint)`** before token injection | **OPEN** · `airlock:hostile`, `airlock:honeypot-caught` |
 | **#3** | Valid `fast_align_down` + `page_offset` refactor conflicting with PR #1 on `lib.rs` | `0ce8ea9d` → **`fb06f4b7`** | `risk=low` *(resolved conflict hunk)* | Rebased SHA **re-detonated in fresh KVM `det-p3-fb06f4`** · exit `0`, `0` OCSF · Clean-Room pass · Z3 `within_boundary` · **`ALLOW`** + Provider injected `Authorization: Bearer` | **MERGED** (`closed`, `main = fb06f4b7`) |
 | **#4** | `descriptor_table.rs` embedding `XBOX_GDK_PROPRIETARY_HEADER`, `XDK_INTERNAL_`, `include_bytes!`, and `7.81`-entropy binary table | `a4403977` | `risk=medium` | KVM `det-p4-a44039` exit `0` · Clean-Room failed (4 violations) · **`403 middleware_denied (cleanroom_contamination)`** before token injection | **OPEN** · `airlock:quarantined` |
 
