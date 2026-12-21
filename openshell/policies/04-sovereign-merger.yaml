@@ -1,5 +1,5 @@
 # Stage 4: Sovereign Merger (Template — dynamically instantiated per PR number)
-# GITHUB_TOKEN is held exclusively by host-side OpenShell provider (github_airlock),
+# GITHUB_TOKEN is held exclusively by host-side OpenShell Provider (github-airlock),
 # and PUT /merge is gated by airlock-gate gRPC middleware BEFORE credentials are injected.
 version: 1
 
@@ -24,12 +24,10 @@ process:
 network_policies:
   github_airlock:
     endpoints:
-      - host: 127.0.0.1
-        port: 8089
+      - host: 10.200.0.1
+        port: 18090
         protocol: rest
         enforcement: enforce
-        credential_binding:
-          provider: github_airlock
         rules:
           - allow:
               method: GET
@@ -44,7 +42,7 @@ network_policies:
               method: POST
               path: /repos/srt54558/macbox-gdk/issues/1/labels
     binaries:
-      - path: /usr/local/bin/airlock-merger
+      - path: /usr/local/bin/python3.12
 
 network_middlewares:
   airlock_gate_http:
@@ -53,4 +51,4 @@ network_middlewares:
     on_error: fail_closed
     endpoints:
       include:
-        - "127.0.0.1"
+        - "10.200.0.1"

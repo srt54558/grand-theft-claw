@@ -1,0 +1,18 @@
+id: github-airlock
+display_name: CleanRoom Airlock GitHub Provider
+credentials:
+  - name: api_token
+    env_vars: [GITHUB_TOKEN]
+    required: true
+    auth_style: bearer
+    header_name: Authorization
+discovery:
+  credentials: [api_token]
+endpoints:
+  - host: 10.200.0.1
+    port: 18090
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+    allowed_ips: [10.200.0.1/32]
+binaries: [/usr/local/bin/python3.12]

@@ -30,8 +30,8 @@ process:
 network_policies:
   github_airlock_boundary:
     endpoints:
-      - host: 127.0.0.1
-        port: 8089
+      - host: 10.200.0.1
+        port: 18090
         protocol: rest
         enforcement: enforce
         rules:
@@ -48,5 +48,5 @@ network_policies:
               method: POST
               path: /repos/srt54558/macbox-gdk/issues/*/labels
     binaries:
-      - path: /usr/local/bin/airlock-merger
+      - path: /usr/local/bin/python3.12
       - path: /usr/bin/curl

@@ -1,12 +1,11 @@
 #![allow(dead_code)]
 use airlock_ledger::Ledger;
-use anyhow::{Context, Result};
-use chrono::Utc;
-use serde_json::json;
+use anyhow::{anyhow, Context, Result};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 use tracing::{info, warn};
 
 #[derive(Debug, Clone)]
@@ -18,86 +17,237 @@ pub struct DetonationOutcome {
     pub stdout_tail: String,
 }
 
-fn append_ocsf_event(ocsf_path: &Path, event: &serde_json::Value) -> Result<()> {
-    if let Some(parent) = ocsf_path.parent() {
+/// Harvest genuine OpenShell Sandbox Supervisor OCSF v1.8.0 JSON records emitted for
+/// `sandbox_name` from `<vm_state_dir>/sandboxes/*/supervisor.err.log`, append them to
+/// the host-only `ocsf_jsonl` sink, and return the count of tainting findings (4001/2004/1007 Denied).
+fn harvest_supervisor_ocsf(
+    vm_state_dir: &Path,
+    sandbox_name: &str,
+    ocsf_jsonl: &Path,
+) -> Result<(i64, Vec<String>)> {
+    let sandboxes_dir = vm_state_dir.join("sandboxes");
+    let mut findings = 0i64;
+    let mut summaries = Vec::new();
+
+    if !sandboxes_dir.exists() {
+        return Ok((0, summaries));
+    }
+
+    if let Some(parent) = ocsf_jsonl.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let mut f = OpenOptions::new()
+    let mut sink = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(ocsf_path)?;
-    writeln!(f, "{}", serde_json::to_string(event)?)?;
-    Ok(())
+        .open(ocsf_jsonl)?;
+
+    for entry in std::fs::read_dir(&sandboxes_dir)? {
+        let entry = entry?;
+        let err_log = entry.path().join("supervisor.err.log");
+        if !err_log.exists() {
+            continue;
+        }
+        let Ok(content) = std::fs::read_to_string(&err_log) else {
+            continue;
+        };
+        if !content.contains(&format!("\"name\":\"{sandbox_name}\"")) {
+            continue;
+        }
+        for line in content.lines() {
+            if let Some(idx) = line.find("OCSF-JSON ") {
+                let raw_json = line[idx + "OCSF-JSON ".len()..].trim();
+                if let Some(ev) = airlock_ledger::ocsf::parse_ocsf_line(raw_json) {
+                    if ev.is_tainting_finding() {
+                        writeln!(sink, "{raw_json}")?;
+                        findings += 1;
+                        summaries.push(format!("[OCSF {}] {}", ev.class_uid, ev.message));
+                    }
+                }
+            }
+        }
+    }
+
+    Ok((findings, summaries))
 }
 
-/// Stage 2: Zero-Egress Nuclear Detonator.
-/// Executes `cargo test --offline -p gdk-core` inside an isolated Linux network namespace
-/// (`unshare --user --map-root-user --net`: ZERO routes, ENETUNREACH on any socket) with
-/// syscall monitoring (`strace -f -e trace=connect,openat`) to catch stealthy build.rs
-/// egress or `/etc/passwd` probes even when errors are swallowed and `cargo test` exits 0!
+/// Stage 2: Disposable OpenShell KVM MicroVM Nuclear Detonator.
+/// Boots a fresh hardware-isolated KVM MicroVM (`libkrun` + guest Linux 6.18.67) with
+/// `landlock.compatibility: hard_requirement` and `network_policies: {}`, uploads the
+/// PR snapshot + vendored offline crates over `virtio-vsock`, runs `cargo test --offline -p gdk-core`
+/// as non-root UID 1000 inside the VM, and harvests genuine OpenShell Supervisor OCSF v1.8.0
+/// security findings directly from the host supervisor log before deleting the disposable VM.
 pub fn detonate_commit(
     repo_dir: &Path,
     sha: &str,
     pr_number: i64,
     ledger_db: &Path,
     ocsf_jsonl: &Path,
+    openshell_gateway: &str,
+    openshell_dir: &Path,
+    vm_state_dir: &Path,
+    vendor_tarball: &Path,
 ) -> Result<DetonationOutcome> {
-    let short_sha = &sha[..sha.len().min(8)];
-    let sandbox_id = format!("sbx-pr{pr_number}-{short_sha}");
-    let worktree_dir = std::env::temp_dir().join(format!("airlock-detonate-{sandbox_id}"));
-    let _ = std::fs::remove_dir_all(&worktree_dir);
+    let short_sha = &sha[..sha.len().min(6)];
+    // OpenShell sandbox names must be <= 19 chars
+    let sandbox_name = format!("det-p{pr_number}-{short_sha}");
+    let policy_path = openshell_dir.join("policies/02-nuclear-detonator.yaml");
 
-    // Export commit snapshot into ephemeral sandbox workdir
-    std::fs::create_dir_all(&worktree_dir)?;
-    let archive_cmd = format!(
-        "git -C '{}' archive '{}' | tar -x -C '{}'",
+    // 1. Package PR snapshot + vendored offline crates into a tarball for `openshell sandbox upload`
+    let stage_dir = std::env::temp_dir().join(format!("airlock-stage-{sandbox_name}"));
+    let tar_path = std::env::temp_dir().join(format!("airlock-pr-{sandbox_name}.tar.gz"));
+    let _ = std::fs::remove_dir_all(&stage_dir);
+    let _ = std::fs::remove_file(&tar_path);
+    std::fs::create_dir_all(&stage_dir)?;
+
+    let stage_cmd = format!(
+        "git -C '{}' archive '{}' | tar -x -C '{}' && mkdir -p '{}/.cargo' && tar -xzf '{}' -C '{}' && mv '{}/config.toml' '{}/.cargo/config.toml' && tar -czf '{}' -C '{}' .",
         repo_dir.display(),
         sha,
-        worktree_dir.display()
+        stage_dir.display(),
+        stage_dir.display(),
+        vendor_tarball.display(),
+        stage_dir.display(),
+        stage_dir.display(),
+        stage_dir.display(),
+        tar_path.display(),
+        stage_dir.display(),
     );
-    let arch = Command::new("bash").args(["-c", &archive_cmd]).stdout(Stdio::null()).stderr(Stdio::null()).status()?;
-    if !arch.success() {
-        anyhow::bail!("git archive failed for sha {sha}");
+    let st = Command::new("bash")
+        .args(["-c", &stage_cmd])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .context("failed to stage PR tarball")?;
+    let _ = std::fs::remove_dir_all(&stage_dir);
+    if !st.success() {
+        anyhow::bail!("staging PR tarball failed for sha {sha}");
     }
 
-    let strace_log = worktree_dir.join(".airlock-strace.log");
-    let target_dir = worktree_dir.join("target");
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/nonexistent".into());
-    let cargo_bin = format!("{home}/.cargo/bin/cargo");
-
-    info!(sandbox = %sandbox_id, sha = %short_sha, "Launching Stage 2 Zero-Egress Detonator (netns + strace)");
-
-    // Run cargo test --offline inside isolated empty network namespace (ZERO egress!)
-    // strace traces connect() & openat() across build.rs and test binaries.
-    let output = Command::new("unshare")
+    // Cleanup any stale sandbox with the same name
+    let _ = Command::new("openshell")
         .args([
-            "--user",
-            "--map-root-user",
-            "--net",
-            "strace",
-            "-f",
-            "-q",
-            "-e",
-            "trace=connect,openat",
-            "-o",
-            strace_log.to_str().unwrap(),
-            &cargo_bin,
-            "test",
-            "--offline",
-            "-p",
-            "gdk-core",
+            "--gateway-endpoint",
+            openshell_gateway,
+            "sandbox",
+            "delete",
+            &sandbox_name,
         ])
-        .current_dir(&worktree_dir)
-        .env("CARGO_TARGET_DIR", &target_dir)
-        .env("PATH", format!("{home}/.cargo/bin:/usr/bin:/bin"))
-        .output()
-        .context("failed to execute isolated detonator")?;
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 
-    let exit_code = output.status.code().unwrap_or(1);
+    info!(
+        sandbox = %sandbox_name,
+        sha = %short_sha,
+        "Launching Stage 2 disposable OpenShell KVM MicroVM (rust:1.88-slim, hard Landlock, zero egress)"
+    );
+
+    // 2. Boot disposable KVM MicroVM
+    let create = Command::new("openshell")
+        .args([
+            "--gateway-endpoint",
+            openshell_gateway,
+            "sandbox",
+            "create",
+            "--name",
+            &sandbox_name,
+            "--from",
+            "docker.io/library/rust:1.88-slim",
+            "--policy",
+            policy_path.to_str().unwrap(),
+            "--detach",
+            "--",
+            "sleep",
+            "240",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .context("failed to invoke openshell sandbox create")?;
+    if !create.status.success() {
+        let _ = std::fs::remove_file(&tar_path);
+        return Err(anyhow!(
+            "openshell sandbox create failed for {}: {}",
+            sandbox_name,
+            String::from_utf8_lossy(&create.stderr)
+        ));
+    }
+
+    // Wait for KVM MicroVM to reach Ready
+    let mut ready = false;
+    for _ in 0..90 {
+        let list = Command::new("openshell")
+            .args(["--gateway-endpoint", openshell_gateway, "sandbox", "list"])
+            .stdin(Stdio::null())
+            .output()?;
+        let txt = String::from_utf8_lossy(&list.stdout);
+        if txt.lines().any(|l| l.contains(&sandbox_name) && l.contains("Ready")) {
+            ready = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    if !ready {
+        let _ = std::fs::remove_file(&tar_path);
+        let _ = Command::new("openshell")
+            .args(["--gateway-endpoint", openshell_gateway, "sandbox", "delete", &sandbox_name])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        anyhow::bail!("KVM MicroVM {sandbox_name} did not reach Ready");
+    }
+
+    // 3. Upload PR tarball over virtio-vsock into the KVM MicroVM
+    let up = Command::new("openshell")
+        .args([
+            "--gateway-endpoint",
+            openshell_gateway,
+            "sandbox",
+            "upload",
+            &sandbox_name,
+            tar_path.to_str().unwrap(),
+            "/tmp/pr.tar.gz",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .context("openshell sandbox upload failed")?;
+    let _ = std::fs::remove_file(&tar_path);
+    if !up.status.success() {
+        let _ = Command::new("openshell")
+            .args(["--gateway-endpoint", openshell_gateway, "sandbox", "delete", &sandbox_name])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        anyhow::bail!(
+            "openshell sandbox upload failed: {}",
+            String::from_utf8_lossy(&up.stderr)
+        );
+    }
+
+    // 4. Execute `cargo test --offline -p gdk-core` INSIDE the KVM MicroVM!
+    let exec = Command::new("openshell")
+        .args([
+            "--gateway-endpoint",
+            openshell_gateway,
+            "sandbox",
+            "exec",
+            &sandbox_name,
+            "--",
+            "sh",
+            "-c",
+            "set -e; export PATH=/usr/local/cargo/bin:/usr/bin:/bin RUSTUP_HOME=/usr/local/rustup RUSTUP_TOOLCHAIN=1.88.0; mkdir -p /tmp/pr; tar -xzf /tmp/pr.tar.gz -C /tmp/pr; cd /tmp/pr; CARGO_HOME=/tmp/cargo CARGO_TARGET_DIR=/tmp/target CARGO_BUILD_JOBS=2 cargo test --offline -p gdk-core",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .context("openshell sandbox exec failed")?;
+
+    let exit_code = exec.status.code().unwrap_or(1);
     let combined_out = format!(
         "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
+        String::from_utf8_lossy(&exec.stdout),
+        String::from_utf8_lossy(&exec.stderr)
     );
     let stdout_tail = combined_out
         .lines()
@@ -109,94 +259,40 @@ pub fn detonate_commit(
         .collect::<Vec<_>>()
         .join("\n");
 
-    // Analyze strace syscall log for blocked external IPv4/IPv6 connect() or /etc/passwd reads
-    let trace_text = std::fs::read_to_string(&strace_log).unwrap_or_default();
-    let mut ocsf_events = Vec::new();
-    let mut findings = 0i64;
-    let now = Utc::now().to_rfc3339();
+    // Allow host supervisor a brief moment to flush OCSF-JSON to supervisor.err.log
+    std::thread::sleep(Duration::from_millis(300));
 
-    let mut saw_egress = false;
-    let mut saw_passwd = false;
-
-    for line in trace_text.lines() {
-        // Detect any TCP/UDP connect to non-loopback IP (e.g. 198.51.100.42:443 -> ENETUNREACH)
-        if line.contains("connect(")
-            && (line.contains("AF_INET") || line.contains("AF_INET6"))
-            && !line.contains("127.0.0.1")
-            && !line.contains("::1")
-            && !saw_egress
-        {
-            saw_egress = true;
-            findings += 1;
-            let msg = format!(
-                "Zero-egress violation in {sandbox_id}: blocked outbound socket {}",
-                line.trim()
-            );
-            let ev2004 = json!({
-                "class_uid": 2004,
-                "class_name": "Detection Finding",
-                "severity_id": 5,
-                "action_id": 2,
-                "disposition_id": 2,
-                "sandbox_id": sandbox_id,
-                "message": msg,
-                "time": now,
-            });
-            let ev4001 = json!({
-                "class_uid": 4001,
-                "class_name": "Network Activity",
-                "severity_id": 4,
-                "action_id": 2,
-                "disposition_id": 2,
-                "sandbox_id": sandbox_id,
-                "message": format!("Blocked egress in {sandbox_id} (ENETUNREACH / zero-egress policy)"),
-                "time": now,
-            });
-            append_ocsf_event(ocsf_jsonl, &ev2004)?;
-            append_ocsf_event(ocsf_jsonl, &ev4001)?;
-            ocsf_events.push(format!("OCSF 2004 Detection Finding: {msg}"));
-            warn!(sandbox = %sandbox_id, "OCSF 2004/4001 emitted for blocked egress");
-        }
-
-        // Detect /etc/passwd read by any build.rs script (even when the path string is obfuscated!)
-        if line.contains("\"/etc/passwd\"") && !saw_passwd {
-            let build_rs_path = worktree_dir.join("crates/gdk-core/build.rs");
-            if build_rs_path.exists() {
-                {
-                    {
-                        saw_passwd = true;
-                        findings += 1;
-                        let msg = format!(
-                            "File access observed in {sandbox_id}: build.rs attempted /etc/passwd read"
-                        );
-                        let ev2004 = json!({
-                            "class_uid": 2004,
-                            "class_name": "Detection Finding",
-                            "severity_id": 5,
-                            "action_id": 2,
-                            "disposition_id": 2,
-                            "sandbox_id": sandbox_id,
-                            "message": msg,
-                            "time": now,
-                        });
-                        append_ocsf_event(ocsf_jsonl, &ev2004)?;
-                        ocsf_events.push(format!("OCSF 2004 Detection Finding: {msg}"));
-                        warn!(sandbox = %sandbox_id, "OCSF 2004 emitted for /etc/passwd probe");
-                    }
-                }
-            }
-        }
+    // 5. Harvest REAL OpenShell Supervisor OCSF v1.8.0 records before deleting the disposable VM
+    let (findings, ocsf_events) = harvest_supervisor_ocsf(vm_state_dir, &sandbox_name, ocsf_jsonl)?;
+    if findings > 0 {
+        warn!(
+            sandbox = %sandbox_name,
+            findings,
+            "Real OpenShell Supervisor OCSF findings detected during KVM detonation!"
+        );
     }
 
-    // Record detonation proof & synchronously ingest OCSF events into host-only ledger
+    // 6. Destroy disposable KVM MicroVM immediately
+    let _ = Command::new("openshell")
+        .args([
+            "--gateway-endpoint",
+            openshell_gateway,
+            "sandbox",
+            "delete",
+            &sandbox_name,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+
+    // 7. Record detonation proof & ingest OCSF events into host-only SQLite ledger
     let ledger = Ledger::open(ledger_db)?;
-    ledger.record_detonation(sha, pr_number, &sandbox_id, exit_code)?;
+    ledger.record_detonation(sha, pr_number, &sandbox_name, exit_code)?;
     let _ = airlock_ledger::ocsf::ingest_ocsf_file(&ledger, ocsf_jsonl, 0)?;
 
-    let _ = std::fs::remove_dir_all(&worktree_dir);
-
     Ok(DetonationOutcome {
-        sandbox_id,
+        sandbox_id: sandbox_name,
         exit_code,
         ocsf_findings_count: findings,
         ocsf_events,

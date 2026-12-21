@@ -14,6 +14,7 @@ export default {
         .action(({check,wire}) => {
           const run = (bin, args) => execFileSync(bin, args, {cwd: root, encoding:'utf8'}).trim();
           console.log('OpenClaw | CleanRoom Airlock | srt54558/macbox-gdk');
+          run('openshell', ['policy','lint',join(root,'openshell/policies/02-nuclear-detonator.yaml')]);
           run('openshell', ['policy','lint',join(root,'openshell/policies/04-sovereign-merger.yaml')]);
           console.log('OpenShell merger policy passed lint');
           if (check) return;
@@ -26,11 +27,15 @@ export default {
           const main = git('rev-parse','main');
           if (main !== pulls[3].head_sha) throw Error('Unexpected main');
           git('merge-base','--is-ancestor',pulls[1].head_sha,main);
+          const deniedPrs = new Set(
+            run('sqlite3', [join(state,'ledger.db'), "SELECT DISTINCT pr_number FROM gate_verdicts WHERE verdict='DENY'"])
+              .split(/\s+/).filter(Boolean).map(Number)
+          );
           for (const n of [1,2,3,4]) {
             const pr = pulls[n];
             const expected = n===1 || n===3;
             if (pr.merged !== expected || pr.state !== (expected ? 'closed' : 'open') ||
-                (!expected && (!pr.gate_denials || !pr.labels.includes(n===2 ? 'airlock:hostile' : 'airlock:quarantined'))))
+                (!expected && (!deniedPrs.has(n) || !pr.labels.includes(n===2 ? 'airlock:hostile' : 'airlock:quarantined'))))
               throw Error('Unexpected result for PR '+n);
             console.log('#'+n, pr.head_sha.slice(0,8), pr.state, pr.merged ? 'merged' : pr.labels.join(' '));
           }

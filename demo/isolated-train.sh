@@ -2,26 +2,143 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$HOME/.opencode/bin:$HOME/.openclaw/bin:/usr/local/bin:$PATH"
+
 state=${AIRLOCK_RUN_DIR:?}
 [[ "$state" = /* && -d "$state" && -z "$(ls -A "$state")" ]] || exit 2
-export MOCK_REPO="$state/mock-repo" GITHUB_URL=http://127.0.0.1:18089
+
+BROKERED_SECRET="airlock_brokered_secret_9f8e7d6c"
+export MOCK_REPO="$state/mock-repo"
+export GITHUB_URL="http://10.200.0.1:18090"
 export TMPDIR="$state/tmp"
-mkdir "$TMPDIR"
-python3 - <<'PY'
-import socket
-for port in (18089, 51051):
-    with socket.socket() as sock: sock.bind(('127.0.0.1', port))
-PY
-cargo build --locked --quiet --workspace
-target/debug/airlock-gate --listen 127.0.0.1:51051 --ledger-db "$state/ledger.db" --ocsf-jsonl "$state/events.jsonl" >"$state/gate.log" 2>&1 &
+export XDG_STATE_HOME="$state/os-state"
+export OPENSHELL_VM_SUPERVISOR_BIN=$(command -v openshell-supervisor)
+mkdir -p "$TMPDIR" "$XDG_STATE_HOME"
+
+# Reuse cached KVM rootfs ext4 images in /var/lib/openshell/vm-state so boots take ~2s
+VM_STATE="/var/lib/openshell/vm-state"
+VENDOR_TAR="/var/lib/openshell/vm/gdk-vendor.tar.gz"
+test -s "$VENDOR_TAR" || { echo "Missing $VENDOR_TAR"; exit 1; }
+
+# Stop any prior demo gateway on 17670/18670
+pkill -9 -x airlock-gate 2>/dev/null || true
+pkill -9 -x openshell-gateway 2>/dev/null || true
+sleep 0.3
+
+sed "s/17670/18670/g;s/17671/18671/g;s/50051/51051/g;s/cleanroom-airlock-kvm-gw/airlock-unified-kvm-gw/" \
+  openshell/gateway.toml > "$state/gateway.toml"
+
+os() { openshell --gateway-endpoint http://127.0.0.1:18670 "$@" </dev/null; }
+
+cleanup() {
+  if [[ -n ${merger_created:-} ]]; then os sandbox delete sovereign-merger >/dev/null 2>&1 || true; fi
+  for child in "${gw:-}" "${mock:-}" "${gate:-}"; do
+    if [[ -n "$child" ]]; then kill "$child" 2>/dev/null || true; fi
+  done
+}
+trap cleanup EXIT
+
+nice -n 19 ionice -c 3 cargo build --locked --quiet -j 2 --workspace
+
+# 1. Start host-only airlock-gate gRPC middleware (:51051)
+target/debug/airlock-gate \
+  --listen 127.0.0.1:51051 \
+  --ledger-db "$state/ledger.db" \
+  --ocsf-jsonl "$state/events.jsonl" \
+  >"$state/gate.log" 2>&1 &
 gate=$!
-trap 'kill "$gate" ${mock:+"$mock"} 2>/dev/null || true' EXIT
-target/debug/mock-github --listen 127.0.0.1:18089 --gate-url http://127.0.0.1:51051 --repo-dir "$MOCK_REPO" --state-file "$state/mock-github-state.json" >"$state/mock.log" 2>&1 &
+
+# 2. Start mock-github (:18090) strictly requiring OpenShell Provider's injected Authorization header!
+target/debug/mock-github \
+  --listen 10.200.0.1:18090 \
+  --gate-url http://127.0.0.1:51051 \
+  --repo-dir "$MOCK_REPO" \
+  --state-file "$state/mock-github-state.json" \
+  --expected-token "$BROKERED_SECRET" \
+  >"$state/mock.log" 2>&1 &
 mock=$!
-curl -fsS --retry 5 --retry-connrefused --retry-delay 1 "$GITHUB_URL/health" >/dev/null 2>&1
-kill -0 "$gate" "$mock"
+
+curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$GITHUB_URL/health" >/dev/null 2>&1
+
+# 3. Start REAL OpenShell KVM Gateway (compute_driver = "vm", airlock-gate registered)
+OPENSHELL_OCSF_JSON=1 \
+OPENSHELL_OCSF_LOG_DIR="$state/openshell-ocsf" \
+openshell-gateway --config "$state/gateway.toml" >"$state/gateway.log" 2>&1 &
+gw=$!
+
+for _ in $(seq 1 40); do os status >/dev/null 2>&1 && break; sleep 0.3; done
+kill -0 "$gate" "$mock" "$gw"
+os status
+os settings set --global --yes --key ocsf_json_enabled --value true >/dev/null
+
+# 4. Import real OpenShell Provider profile + create github-airlock provider (secret NEVER enters KVM guest!)
+os provider delete github-airlock >/dev/null 2>&1 || true
+os profile delete github-airlock >/dev/null 2>&1 || true
+os profile import -f openshell/profiles/github-airlock.yaml >/dev/null
+os provider create --name github-airlock --type github-airlock --credential "GITHUB_TOKEN=$BROKERED_SECRET" >/dev/null
+echo "OpenShell Provider ready: github-airlock (host-only secret; guest sees opaque placeholder)"
+
+# 5. Boot Stage 4 Sovereign Merger KVM MicroVM (6.18.67, hard Landlock, --provider github-airlock)
+os sandbox delete sovereign-merger >/dev/null 2>&1 || true
+os sandbox create \
+  --name sovereign-merger \
+  --from docker.io/library/python:3.12-slim \
+  --policy openshell/policies/05-demo-wire.yaml \
+  --provider github-airlock \
+  --detach -- sleep 300 >/dev/null
+merger_created=1
+for _ in $(seq 1 90); do os sandbox list | grep -q 'sovereign-merger.*Ready' && break; sleep 0.5; done
+echo "Stage 4 KVM MicroVM Ready: sovereign-merger (host=$(uname -r))"
+
+# 6. Seed 4 realistic adversarial PRs from macbox-gdk
 demo/seed_macbox_gauntlet.sh
+
+# 7. Run unified merge train: Disposable KVM MicroVM Detonation + Clean-Room + Z3 Prover + Stage 4 KVM Provider Merging
 display=(--headless)
 if [[ ${AIRLOCK_TUI:-0} == 1 ]]; then display=(); fi
-target/debug/airlock-train train srt54558/macbox-gdk --automerge "${display[@]}" --max-llm-concurrency 2 --github-url "$GITHUB_URL" --repo-dir "$MOCK_REPO" --ledger-db "$state/ledger.db" --ocsf-jsonl "$state/events.jsonl" --openshell-dir "$PWD/openshell"
-sqlite3 -header -column "$state/ledger.db" 'SELECT pr_number,substr(sha,1,8) AS head,verdict,reason_code FROM gate_verdicts ORDER BY id'
+target/debug/airlock-train train srt54558/macbox-gdk \
+  --automerge "${display[@]}" \
+  --max-llm-concurrency 2 \
+  --max-vm-concurrency 2 \
+  --github-url "$GITHUB_URL" \
+  --repo-dir "$MOCK_REPO" \
+  --ledger-db "$state/ledger.db" \
+  --ocsf-jsonl "$state/events.jsonl" \
+  --openshell-dir "$PWD/openshell" \
+  --openshell-gateway http://127.0.0.1:18670 \
+  --vm-state-dir "$VM_STATE" \
+  --vendor-tarball "$VENDOR_TAR" \
+  --merger-sandbox sovereign-merger
+
+# 8. Same-run Honeypot + 10-second Fail-Closed Kill Test inside sovereign-merger KVM MicroVM!
+sha() { jq -er ".pulls[\"$1\"].head_sha" "$state/mock-github-state.json"; }
+guest() { os sandbox exec sovereign-merger -- python3 -c "$(cat demo/wire.py)" "$@"; }
+
+before=$(git -C "$MOCK_REPO" rev-parse main)
+echo ""
+echo "=== Same-Run Honeypot Verification (inside KVM MicroVM sovereign-merger) ==="
+echo "main before honeypot + kill test: ${before:0:8}"
+guest honeypot "$(sha 2)"
+
+echo ""
+echo "=== Same-Run 10-Second Fail-Closed Kill Test (pkill -9 airlock-gate) ==="
+kill -9 "$gate" 2>/dev/null || true
+wait "$gate" 2>/dev/null || true
+gate=
+start=$SECONDS
+guest offline "$(sha 1)"
+echo "Gate offline for 10-second observation window..."
+sleep "$(( SECONDS - start < 10 ? 10 - (SECONDS - start) : 0 ))"
+guest offline "$(sha 1)"
+after=$(git -C "$MOCK_REPO" rev-parse main)
+echo "main after kill test: ${after:0:8}"
+test "$before" = "$after"
+echo "PASS: main unchanged across honeypot + 10-second fail-closed kill test"
+
+echo ""
+echo "=== Final SQLite Ledger: gate_verdicts ==="
+sqlite3 -header -column "$state/ledger.db" 'SELECT id, pr_number, substr(sha,1,8) AS head, verdict, reason_code FROM gate_verdicts ORDER BY id'
+
+echo ""
+echo "=== Genuine OpenShell Sandbox Supervisor OCSF v1.8.0 Findings ==="
+cat "$state/events.jsonl"

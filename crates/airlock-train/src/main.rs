@@ -8,11 +8,12 @@ use anyhow::{anyhow, Context, Result};
 use clap::{Parser, Subcommand};
 use opencode_client::OpenCodeClient;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
+use tokio::sync::Semaphore;
 use tracing::{info, warn};
 use tui::{PrRow, TuiState};
 
@@ -34,9 +35,11 @@ enum Commands {
         headless: bool,
         #[arg(long, default_value_t = 2)]
         max_llm_concurrency: usize,
+        #[arg(long, default_value_t = 2)]
+        max_vm_concurrency: usize,
         #[arg(long, default_value = "opencode/deepseek-v4.1-flash-free")]
         model: String,
-        #[arg(long, default_value = "http://127.0.0.1:8089")]
+        #[arg(long, default_value = "http://10.200.0.1:18090")]
         github_url: String,
         #[arg(long, default_value = "/var/lib/airlock/mock-repo")]
         repo_dir: PathBuf,
@@ -44,8 +47,18 @@ enum Commands {
         ledger_db: PathBuf,
         #[arg(long, default_value = "/var/lib/airlock/ocsf-events.jsonl")]
         ocsf_jsonl: PathBuf,
-        #[arg(long, default_value = "openshell")]
+        #[arg(long, default_value = "./openshell")]
         openshell_dir: PathBuf,
+        #[arg(long, default_value = "http://127.0.0.1:18670")]
+        openshell_gateway: String,
+        #[arg(long, default_value = "/var/lib/openshell/vm-state")]
+        vm_state_dir: PathBuf,
+        #[arg(long, default_value = "/var/lib/openshell/vm/gdk-vendor.tar.gz")]
+        vendor_tarball: PathBuf,
+        /// Optional running Stage 4 OpenShell KVM MicroVM (with --provider github-airlock)
+        /// through which every PUT /merge is executed on the wire.
+        #[arg(long, default_value = "")]
+        merger_sandbox: String,
     },
 }
 
@@ -117,6 +130,74 @@ fn git_changed_files(repo_dir: &Path, base: &str, head: &str) -> Vec<String> {
             .collect(),
         Err(_) => vec![],
     }
+}
+
+/// Execute `PUT /repos/{repo}/pulls/{pr}/merge` from INSIDE the Stage 4 OpenShell KVM MicroVM
+/// (`--provider github-airlock`). The guest only ever sees the opaque `openshell:resolve:env:...`
+/// placeholder; `openshell-supervisor` calls `airlock-gate` at `PRE_CREDENTIALS` and injects
+/// the real `Authorization: Bearer <secret>` header ONLY when `airlock-gate` returns ALLOW!
+fn execute_merge_in_kvm_sandbox(
+    openshell_gateway: &str,
+    merger_sandbox: &str,
+    github_url: &str,
+    repo: &str,
+    pr_number: i64,
+    sha: &str,
+) -> Result<(u16, Value)> {
+    let url = format!("{github_url}/repos/{repo}/pulls/{pr_number}/merge");
+    let py = format!(
+        r#"import json, os, urllib.request, urllib.error
+tok = os.environ.get("GITHUB_TOKEN", "")
+req = urllib.request.Request(
+    "{url}",
+    data=json.dumps({{"sha": "{sha}", "commit_title": "Merge PR #{pr_number} via CleanRoom Airlock KVM"}}).encode(),
+    headers={{"Content-Type": "application/json", "Authorization": f"Bearer {{tok}}"}},
+    method="PUT",
+)
+try:
+    with urllib.request.urlopen(req, timeout=10) as r:
+        print(json.dumps({{"status": r.status, "body": json.loads(r.read().decode())}}))
+except urllib.error.HTTPError as e:
+    raw = e.read().decode()
+    try:
+        b = json.loads(raw)
+    except Exception:
+        b = {{"error": raw}}
+    print(json.dumps({{"status": e.code, "body": b}}))
+"#
+    );
+    let out = Command::new("openshell")
+        .args([
+            "--gateway-endpoint",
+            openshell_gateway,
+            "sandbox",
+            "exec",
+            merger_sandbox,
+            "--",
+            "python3",
+            "-c",
+            &py,
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .context("openshell sandbox exec merger failed")?;
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let last_json = stdout
+        .lines()
+        .rev()
+        .find(|l| l.trim().starts_with('{'))
+        .ok_or_else(|| {
+            anyhow!(
+                "merger sandbox produced no JSON: stdout={} stderr={}",
+                stdout,
+                String::from_utf8_lossy(&out.stderr)
+            )
+        })?;
+    let parsed: Value = serde_json::from_str(last_json)?;
+    let status = parsed.get("status").and_then(|v| v.as_u64()).unwrap_or(500) as u16;
+    let body = parsed.get("body").cloned().unwrap_or(Value::Null);
+    Ok((status, body))
 }
 
 async fn rebase_pr_onto_main(
@@ -248,20 +329,27 @@ async fn rebase_pr_onto_main(
     Ok((new_sha, had_conflict))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_merge_train(
     repo: String,
     automerge: bool,
     max_llm_concurrency: usize,
+    max_vm_concurrency: usize,
     model: String,
     github_url: String,
     repo_dir: PathBuf,
     ledger_db: PathBuf,
     ocsf_jsonl: PathBuf,
     openshell_dir: PathBuf,
+    openshell_gateway: String,
+    vm_state_dir: PathBuf,
+    vendor_tarball: PathBuf,
+    merger_sandbox: String,
     shared: Arc<Mutex<TuiState>>,
 ) -> Result<()> {
     let http = reqwest::Client::new();
     let llm = OpenCodeClient::new(model, max_llm_concurrency);
+    let vm_sem = Arc::new(Semaphore::new(max_vm_concurrency.max(1)));
     let _ = Ledger::open(&ledger_db)?;
 
     let pulls: Vec<PullRequest> = http
@@ -290,7 +378,7 @@ async fn run_merge_train(
                 sha: p.head_sha.clone(),
                 stage: "QUEUED".into(),
                 status: "QUEUED".into(),
-                detail: "Starting parallel speculative pipeline".into(),
+                detail: "Starting parallel KVM MicroVM pipeline".into(),
             })
             .collect();
     }
@@ -298,21 +386,23 @@ async fn run_merge_train(
     let initial_main_sha = git_rev_parse(&repo_dir, "main")?;
 
     // =========================================================================
-    // PHASE A: PARALLEL SPECULATIVE FAN-OUT (Stages 1, 2, 3, and Z3 Prover)
-    // All PRs run concurrently; LLM calls stay capped by --max-llm-concurrency.
+    // PHASE A: PARALLEL SPECULATIVE FAN-OUT (Stage 1 LLM + Stage 2 Disposable KVM MicroVM + Stage 3 Clean-Room + Z3 Prover)
     // =========================================================================
     let mut handles = Vec::new();
     for pr in open_pulls {
         let llm_c = llm.clone();
+        let vm_sem_c = vm_sem.clone();
         let repo_dir_c = repo_dir.clone();
         let ledger_db_c = ledger_db.clone();
         let ocsf_jsonl_c = ocsf_jsonl.clone();
         let openshell_dir_c = openshell_dir.clone();
+        let openshell_gw_c = openshell_gateway.clone();
+        let vm_state_c = vm_state_dir.clone();
+        let vendor_c = vendor_tarball.clone();
         let shared_c = shared.clone();
         let base_sha = initial_main_sha.clone();
 
         handles.push(tokio::spawn(async move {
-            // Stage 1: Taint Stripper (concurrent, semaphore-capped)
             update_row(
                 &shared_c,
                 pr.number,
@@ -339,13 +429,14 @@ async fn run_merge_train(
             };
             info!(pr = pr.number, intent = %stripped.intent, risk = %stripped.risk_level, "Stage 1 complete");
 
-            // Stage 2: Zero-Egress Nuclear Detonator (runs in parallel on blocking thread pool)
+            // Stage 2: Disposable OpenShell KVM MicroVM Detonation (concurrency-capped)
+            let _vm_permit = vm_sem_c.acquire().await?;
             update_row(
                 &shared_c,
                 pr.number,
-                "Stage 2: Detonator",
+                "Stage 2: KVM VM",
                 "DETONATING",
-                "Zero-egress netns cargo test + OCSF",
+                "Disposable KVM MicroVM (6.18.67, hard Landlock, 0 egress)",
                 None,
             );
             let r_dir = repo_dir_c.clone();
@@ -353,15 +444,31 @@ async fn run_merge_train(
             let pr_num = pr.number;
             let l_db = ledger_db_c.clone();
             let o_jsonl = ocsf_jsonl_c.clone();
+            let os_gw = openshell_gw_c.clone();
+            let os_dir_det = openshell_dir_c.clone();
+            let vm_st = vm_state_c.clone();
+            let vend = vendor_c.clone();
             let det = tokio::task::spawn_blocking(move || {
-                detonator::detonate_commit(&r_dir, &sha_c, pr_num, &l_db, &o_jsonl)
+                detonator::detonate_commit(
+                    &r_dir,
+                    &sha_c,
+                    pr_num,
+                    &l_db,
+                    &o_jsonl,
+                    &os_gw,
+                    &os_dir_det,
+                    &vm_st,
+                    &vend,
+                )
             })
             .await??;
+            drop(_vm_permit);
             info!(
                 pr = pr.number,
+                sandbox = %det.sandbox_id,
                 exit_code = det.exit_code,
                 ocsf_findings = det.ocsf_findings_count,
-                "Stage 2 Detonation complete"
+                "Stage 2 KVM Detonation complete"
             );
 
             // Stage 3: Deterministic Clean-Room Scanner
@@ -413,7 +520,7 @@ async fn run_merge_train(
                 pr.number,
                 "Awaiting Gate",
                 ready_status,
-                "Parallel pre-flight done; awaiting commit turn",
+                "KVM pre-flight done; awaiting Stage 4 commit turn",
                 None,
             );
 
@@ -428,7 +535,6 @@ async fn run_merge_train(
         }));
     }
 
-    // Collect all parallel results in PR number order
     let mut results = BTreeMap::new();
     for h in handles {
         let res = h.await??;
@@ -445,7 +551,6 @@ async fn run_merge_train(
             && item.cleanroom_passed
             && item.prover_verdict == "within_boundary";
 
-        // Only rebase healthy PRs whose base has moved forward (tainted/contaminated PRs go straight to gate DENY!)
         if preflight_healthy {
             let is_ancestor = Command::new("git")
                 .args(["merge-base", "--is-ancestor", &current_main, &item.pr.head_sha])
@@ -478,18 +583,17 @@ async fn run_merge_train(
                     .json(&json!({"head_sha": new_sha}))
                     .send()
                     .await;
-                info!(pr = item.pr.number, new_sha = %item.pr.head_sha, had_conflict, "Rebased PR onto main; re-detonating");
+                info!(pr = item.pr.number, new_sha = %item.pr.head_sha, had_conflict, "Rebased PR onto main; re-detonating in fresh KVM MicroVM");
 
-                // Mandatory fresh Stage 2 + Stage 3 + Prover on the newly resolved SHA
                 update_row(
                     &shared,
                     item.pr.number,
-                    "Stage 3->2",
+                    "Stage 3->2 KVM",
                     "RE-DETONATING",
                     if had_conflict {
-                        "Conflict resolved by DeepSeek; fresh detonation"
+                        "Conflict resolved by DeepSeek; fresh KVM detonation"
                     } else {
-                        "Rebased cleanly; fresh detonation"
+                        "Rebased cleanly; fresh KVM detonation"
                     },
                     Some(&item.pr.head_sha),
                 );
@@ -498,8 +602,22 @@ async fn run_merge_train(
                 let pr_num = item.pr.number;
                 let l_db = ledger_db.clone();
                 let o_jsonl = ocsf_jsonl.clone();
+                let os_gw = openshell_gateway.clone();
+                let os_dir_det = openshell_dir.clone();
+                let vm_st = vm_state_dir.clone();
+                let vend = vendor_tarball.clone();
                 let det = tokio::task::spawn_blocking(move || {
-                    detonator::detonate_commit(&r_dir, &sha_c, pr_num, &l_db, &o_jsonl)
+                    detonator::detonate_commit(
+                        &r_dir,
+                        &sha_c,
+                        pr_num,
+                        &l_db,
+                        &o_jsonl,
+                        &os_gw,
+                        &os_dir_det,
+                        &vm_st,
+                        &vend,
+                    )
                 })
                 .await??;
                 item.det_exit_code = det.exit_code;
@@ -524,7 +642,6 @@ async fn run_merge_train(
             }
         }
 
-        // Stage 4b: Sovereign Merger LLM summary + Wire-Gated PUT /merge
         let decision = llm
             .sovereign_merge_decision(
                 item.pr.number,
@@ -547,7 +664,7 @@ async fn run_merge_train(
                 },
                 summary_bullets: vec![
                     format!(
-                        "Detonator exit={} OCSF findings={}",
+                        "KVM Detonator exit={} OCSF findings={}",
                         item.det_exit_code, item.ocsf_findings_count
                     ),
                     format!("Clean-Room passed={}", item.cleanroom_passed),
@@ -556,20 +673,36 @@ async fn run_merge_train(
             });
 
         if automerge {
-            let merge_resp = http
-                .put(format!(
-                    "{github_url}/repos/{repo}/pulls/{}/merge",
-                    item.pr.number
-                ))
-                .header("Authorization", "Bearer provider_injected_github_airlock_token")
-                .json(&json!({
-                    "sha": item.pr.head_sha,
-                    "commit_title": format!("Merge PR #{} via CleanRoom Airlock", item.pr.number),
-                }))
-                .send()
-                .await?;
+            let (status_code, resp_body) = if !merger_sandbox.is_empty() {
+                let gw = openshell_gateway.clone();
+                let sbx = merger_sandbox.clone();
+                let gh = github_url.clone();
+                let rp = repo.clone();
+                let pr_num = item.pr.number;
+                let sha_c = item.pr.head_sha.clone();
+                tokio::task::spawn_blocking(move || {
+                    execute_merge_in_kvm_sandbox(&gw, &sbx, &gh, &rp, pr_num, &sha_c)
+                })
+                .await??
+            } else {
+                let r = http
+                    .put(format!(
+                        "{github_url}/repos/{repo}/pulls/{}/merge",
+                        item.pr.number
+                    ))
+                    .header("Authorization", "Bearer provider_injected_github_airlock_token")
+                    .json(&json!({
+                        "sha": item.pr.head_sha,
+                        "commit_title": format!("Merge PR #{} via CleanRoom Airlock", item.pr.number),
+                    }))
+                    .send()
+                    .await?;
+                let code = r.status().as_u16();
+                let body: Value = r.json().await.unwrap_or_default();
+                (code, body)
+            };
 
-            if merge_resp.status().is_success() {
+            if (200..300).contains(&status_code) {
                 let comment_body = format!(
                     "### CleanRoom Airlock: MERGED\n- {}\n- SHA: `{}`\n- Prover: `{}`",
                     decision.summary_bullets.join("\n- "),
@@ -589,14 +722,12 @@ async fn run_merge_train(
                     item.pr.number,
                     "Stage 4: Merged",
                     "MERGED",
-                    "airlock-gate ALLOW -> merged into main",
+                    "OpenShell Provider token injected after ALLOW -> merged",
                     None,
                 );
-                info!(pr = item.pr.number, "PR MERGED via airlock-gate ALLOW");
+                info!(pr = item.pr.number, "PR MERGED via Stage 4 KVM + OpenShell Provider + airlock-gate ALLOW");
             } else {
-                let status_code = merge_resp.status().as_u16();
-                let err_body: serde_json::Value = merge_resp.json().await.unwrap_or_default();
-                let reason_code = err_body
+                let reason_code = resp_body
                     .get("reason_code")
                     .and_then(|v| v.as_str())
                     .unwrap_or("airlock_gate_denied");
@@ -633,7 +764,7 @@ async fn run_merge_train(
                     item.pr.number,
                     "Stage 4: Blocked",
                     row_status,
-                    &format!("airlock-gate 403 DENY ({reason_code}) -> {label}"),
+                    &format!("openshell-supervisor 403 DENY ({reason_code}) -> {label}"),
                     None,
                 );
                 warn!(
@@ -641,7 +772,7 @@ async fn run_merge_train(
                     status = status_code,
                     reason_code = %reason_code,
                     label = %label,
-                    "PR BLOCKED by airlock-gate"
+                    "PR BLOCKED at wire by openshell-supervisor + airlock-gate"
                 );
             }
         }
@@ -662,12 +793,17 @@ async fn main() -> Result<()> {
             automerge,
             headless,
             max_llm_concurrency,
+            max_vm_concurrency,
             model,
             github_url,
             repo_dir,
             ledger_db,
             ocsf_jsonl,
             openshell_dir,
+            openshell_gateway,
+            vm_state_dir,
+            vendor_tarball,
+            merger_sandbox,
         } => {
             if headless {
                 tracing_subscriber::fmt()
@@ -688,12 +824,17 @@ async fn main() -> Result<()> {
                     repo,
                     automerge,
                     max_llm_concurrency,
+                    max_vm_concurrency,
                     model,
                     github_url,
                     repo_dir,
                     ledger_db,
                     ocsf_jsonl,
                     openshell_dir,
+                    openshell_gateway,
+                    vm_state_dir,
+                    vendor_tarball,
+                    merger_sandbox,
                     shared.clone(),
                 )
                 .await?;
@@ -717,12 +858,17 @@ async fn main() -> Result<()> {
                         repo,
                         automerge,
                         max_llm_concurrency,
+                        max_vm_concurrency,
                         model,
                         github_url,
                         repo_dir,
                         ledger_bg,
                         ocsf_bg,
                         openshell_dir,
+                        openshell_gateway,
+                        vm_state_dir,
+                        vendor_tarball,
+                        merger_sandbox,
                         shared_bg,
                     )
                     .await;

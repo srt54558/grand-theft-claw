@@ -35,6 +35,8 @@ struct Cli {
     repo_dir: PathBuf,
     #[arg(long, default_value = "/var/lib/airlock/mock-github-state.json")]
     state_file: PathBuf,
+    #[arg(long, default_value = "")]
+    expected_token: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -71,6 +73,7 @@ struct AppState {
     gate_url: String,
     repo_dir: PathBuf,
     state_file: PathBuf,
+    expected_token: String,
 }
 
 impl AppState {
@@ -392,12 +395,23 @@ async fn merge_pull(
         );
     }
 
-    // 2. Verify host-injected provider token (only reached after airlock-gate ALLOW)
-    let has_auth = headers.contains_key("authorization");
-    if !has_auth {
+    // 2. Verify supervisor-injected provider token (only reached after airlock-gate ALLOW)
+    let auth_val = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let auth_ok = if !state.expected_token.is_empty() {
+        auth_val == format!("Bearer {}", state.expected_token)
+    } else {
+        !auth_val.is_empty() && !auth_val.contains("openshell:resolve:")
+    };
+    if !auth_ok {
         return (
             StatusCode::UNAUTHORIZED,
-            Json(json!({"merged": false, "message": "Missing provider-injected Authorization header"})),
+            Json(json!({
+                "merged": false,
+                "message": "Missing or unresolved OpenShell Provider Authorization header"
+            })),
         );
     }
 
@@ -432,7 +446,8 @@ async fn merge_pull(
         Json(json!({
             "merged": true,
             "sha": req.sha,
-            "message": "Pull Request successfully merged"
+            "message": "Pull Request successfully merged",
+            "supervisor_injected_token": true
         })),
     )
 }
@@ -570,6 +585,7 @@ async fn main() -> Result<()> {
         gate_url: cli.gate_url,
         repo_dir: cli.repo_dir,
         state_file: cli.state_file,
+        expected_token: cli.expected_token,
     });
 
     let app = Router::new()
