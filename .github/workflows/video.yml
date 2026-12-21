@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - run: curl --fail --location --retry 3 https://github.com/srt54558/cleanroom-airlock/releases/download/v0.1.0/CleanRoom-Airlock-KVM-Captioned.mp4 -o site/CleanRoom-Airlock-KVM-Captioned.mp4
       - run: curl --fail --location --retry 3 https://github.com/srt54558/cleanroom-airlock/releases/download/v0.1.0/CleanRoom-Airlock-KVM.mp4 -o site/CleanRoom-Airlock-KVM.mp4
       - run: curl --fail --location --retry 3 https://github.com/srt54558/cleanroom-airlock/releases/download/v0.1.0/Airlock-KVM.gif -o site/Airlock-KVM.gif
       - run: curl --fail --location --retry 3 https://github.com/srt54558/cleanroom-airlock/releases/download/v0.1.0/Airlock-4x.gif -o site/Airlock-4x.gif

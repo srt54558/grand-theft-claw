@@ -4,7 +4,7 @@ A Rust build script can open an outbound TCP connection, swallow the error, and 
 
 [![Live OpenShell KVM MicroVM run: four local PRs, real OCSF 4001 block, DeepSeek conflict rebase & re-detonation, decoy 200 honeypot, and 10-second kill-9 fail-closed proof.](https://srt54558.github.io/cleanroom-airlock/Airlock-KVM.gif)](https://srt54558.github.io/cleanroom-airlock/)
 
-[Watch or pause the 72s live KVM recording](https://srt54558.github.io/cleanroom-airlock/) · [Download MP4](https://github.com/srt54558/cleanroom-airlock/releases/download/v0.1.0/CleanRoom-Airlock-KVM.mp4)
+[Watch the 1080p captioned 75s KVM recording](https://srt54558.github.io/cleanroom-airlock/) · [Download Captioned 1080p MP4](https://github.com/srt54558/cleanroom-airlock/releases/download/v0.1.0/CleanRoom-Airlock-KVM-Captioned.mp4)
 
 Every commit SHA, sandbox ID, OCSF `4001` record, and HTTP `403` response in the tables below comes from this exact recording.
 
@@ -12,25 +12,7 @@ Every commit SHA, sandbox ID, OCSF `4001` record, and HTTP `403` response in the
 
 ## Architecture
 
-```mermaid
-flowchart TD
-  O[OpenClaw CLI plugin] -->|lint & launch| T[airlock-train orchestrator]
-  T <-->|intent, conflict hunk, summary| L[OpenCode / DeepSeek 4.1 Flash]
-  T -->|disposable KVM MicroVM per PR| V2[Stage 2 KVM Detonator<br/>6.18.67 · Hard Landlock · 0 Egress]
-  V2 -->|real OCSF v1.8.0 class_uid=4001| D[(Host-only SQLite Ledger)]
-  T --> C[Stage 3 Clean-Room Diff Scanner]
-  T --> P[Z3 openshell-prover<br/>vs master-boundary.yaml]
-  C --> D
-  P --> D
-  T -->|PUT /merge via placeholder token| V4[Stage 4 KVM Sovereign Merger<br/>--provider github-airlock]
-  V4 -->|virtio-vsock| S[Host openshell-supervisor]
-  S -->|HTTP_REQUEST / PRE_CREDENTIALS<br/>on_error: fail_closed| G[airlock-gate gRPC :51051]
-  G -->|verify 4 proofs| D
-  S -->|ALLOW: inject Authorization Bearer| M[Mock GitHub :18090]
-  S -->|DENY or gate killed: 403| V4
-  M -->|strict Bearer check| R[Local Git main]
-  O -->|verify Git ancestry & ledger| R
-```
+![CleanRoom Airlock Split-Brain Architecture separating OpenClaw orchestration from NVIDIA OpenShell hardware KVM and wire enforcement](docs/architecture.png)
 
 ## Single-Run 4-PR Verdict Table (All SHAs Matched 1:1 With Recording)
 
@@ -67,16 +49,21 @@ GET /pulls/2 -> HTTP 200   merged=False (PR #2 still open | labels=airlock:hosti
 PUT /pulls/1/merge -> HTTP 403 {"error":"middleware_failed","detail":"Request could not be processed by configured middleware","policy":"_provider_github_airlock","layer":"l7","method":"PUT","path":"/repos/srt54558/macbox-gdk/pulls/1/merge","host":"10.200.0.1","port":18090,"binary":"/usr/local/bin/python3.12","middleware":"airlock_gate_http","failure_code":"middleware_unavailable"}
 ```
 
-## Reproduce (Zero Docker, Pure KVM MicroVMs)
+## 30-Second Verification (macOS / Any OS — No KVM Required)
 
-From this repository root on x86-64 Linux with `/dev/kvm`:
+Run the Rust gate, ledger, and clean-room unit tests locally, and inspect the exact raw artifacts captured from the recorded KVM run:
 
 ```sh
-# 1. Unit tests (no LLM or VM needed)
 cargo test --locked --workspace
 ```
 
-For the full unified OpenClaw + OpenShell KVM MicroVM run (requires OpenShell `0.1.13`, `openshell-prover`, `openshell-driver-vm` + guest kernel `6.18.67` + static `openshell-sandbox` with `vm-init`, OpenClaw `2026.12`, OpenCode `2.6`, dummy host IP `10.200.0.1/32` on `airlock0`, vendored offline crates at `/var/lib/openshell/vm/gdk-vendor.tar.gz`, and a checkout of `macbox-gdk` at `db540659bbe569aacf1be510fb005234f3e96bf4`):
+- **Raw OpenShell Supervisor OCSF v1.8.0 JSONL:** [`evidence/ocsf-events.jsonl`](evidence/ocsf-events.jsonl)
+- **Full SQLite Proof Ledger & Wire Verdicts Dump:** [`evidence/ledger-dump.txt`](evidence/ledger-dump.txt)
+- **Z3 `openshell-prover` Policy Verdicts & Hashes:** [`evidence/prover-proofs.txt`](evidence/prover-proofs.txt)
+
+## Full Linux KVM Reproduction (Zero Docker)
+
+On x86-64 Linux with `/dev/kvm` (requires OpenShell `0.1.13`, `openshell-prover`, `openshell-driver-vm` + guest kernel `6.18.67` + static `openshell-sandbox` with `vm-init`, OpenClaw `2026.12`, OpenCode `2.6`, dummy host IP `10.200.0.1/32` on `airlock0`, vendored offline crates at `/var/lib/openshell/vm/gdk-vendor.tar.gz`, and a checkout of `macbox-gdk` at `db540659bbe569aacf1be510fb005234f3e96bf4`):
 
 ```sh
 export SRC_REPO="$HOME/workspace/MacBoxJvGDK"
