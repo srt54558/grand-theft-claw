@@ -14,7 +14,7 @@ use ratatui::Terminal;
 use std::io::stdout;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub struct PrRow {
@@ -66,6 +66,8 @@ pub fn run_tui_loop(
     let backend = CrosstermBackend::new(stdout());
     let mut terminal = Terminal::new(backend)?;
     terminal.clear()?;
+    let auto_exit_secs: Option<u64> = std::env::var("AIRLOCK_TUI_AUTO_EXIT").ok().and_then(|v| v.parse().ok());
+    let mut done_since: Option<Instant> = None;
 
     loop {
         if let Ok(text) = std::fs::read_to_string(&ocsf_jsonl) {
@@ -114,6 +116,9 @@ pub fn run_tui_loop(
         }
 
         let snapshot = shared.lock().unwrap();
+        if snapshot.finished && done_since.is_none() {
+            done_since = Some(Instant::now());
+        }
         terminal.draw(|f| {
             let area = f.area();
             let train_height = (snapshot.rows.len() as u16 + 4).clamp(8, 12);
@@ -272,6 +277,12 @@ pub fn run_tui_loop(
             f.render_widget(gate_list, bottom[1]);
         })?;
         drop(snapshot);
+
+        if let (Some(secs), Some(since)) = (auto_exit_secs, done_since) {
+            if since.elapsed() >= Duration::from_secs(secs) {
+                break;
+            }
+        }
 
         if event::poll(Duration::from_millis(200))? {
             if let Event::Key(key) = event::read()? {

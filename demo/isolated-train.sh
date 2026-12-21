@@ -91,7 +91,7 @@ for _ in $(seq 1 90); do os sandbox list | grep -q 'sovereign-merger.*Ready' && 
 echo "Stage 4 KVM MicroVM Ready: sovereign-merger (host=$(uname -r))"
 
 # 6. Seed 4 realistic adversarial PRs from macbox-gdk
-demo/seed_macbox_gauntlet.sh
+demo/seed_macbox_gauntlet.sh | sed "s|$HOME|~|g"
 
 # 7. Run unified merge train: Disposable KVM MicroVM Detonation + Clean-Room + Z3 Prover + Stage 4 KVM Provider Merging
 display=(--headless)
@@ -116,12 +116,12 @@ guest() { os sandbox exec sovereign-merger -- python3 -c "$(cat demo/wire.py)" "
 
 before=$(git -C "$MOCK_REPO" rev-parse main)
 echo ""
-echo "=== Same-Run Honeypot Verification (inside KVM MicroVM sovereign-merger) ==="
+echo "=== Stage 4 KVM Wire Proof & Decoy Honeypot (inside sovereign-merger) ==="
 echo "main before honeypot + kill test: ${before:0:8}"
-guest honeypot "$(sha 2)"
+guest verify "$(sha 2)" "$(sha 4)"
 
 echo ""
-echo "=== Same-Run 10-Second Fail-Closed Kill Test (pkill -9 airlock-gate) ==="
+echo "=== 10-Second Fail-Closed Kill Test (kill -9 airlock-gate) ==="
 kill -9 "$gate" 2>/dev/null || true
 wait "$gate" 2>/dev/null || true
 gate=
