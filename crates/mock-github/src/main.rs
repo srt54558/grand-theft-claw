@@ -213,10 +213,15 @@ async fn check_merge_with_gate(
 
 /// Invoke `gtc-gate` gRPC `HttpHooks.EvaluateHttpResponseHook` (PRE_RETURN)
 /// to strip zero-width Unicode & HTML comments and wrap untrusted PR prose.
-async fn sanitize_response_with_gate(gate_url: &str, path: &str, raw_body: Vec<u8>) -> Vec<u8> {
-    let Ok(mut client) = HttpHooksClient::connect(gate_url.to_string()).await else {
-        return raw_body;
-    };
+/// Fails closed if `gtc-gate` is unreachable rather than returning raw unsanitized PR prose.
+async fn sanitize_response_with_gate(
+    gate_url: &str,
+    path: &str,
+    raw_body: Vec<u8>,
+) -> Result<Vec<u8>, String> {
+    let mut client = HttpHooksClient::connect(gate_url.to_string())
+        .await
+        .map_err(|e| format!("gtc-gate unreachable: {e}"))?;
     let preflight = HttpResponseHookEvent {
         event: Some(http_response_hook_event::Event::Preflight(
             HttpResponseHookPreflight {
@@ -250,24 +255,44 @@ async fn sanitize_response_with_gate(gate_url: &str, path: &str, raw_body: Vec<u
             trailers: vec![],
         })),
     };
-    let Ok(resp) = client
+    let resp = client
         .evaluate_http_response_hook(tokio_stream::iter(vec![preflight, begin, whole_body]))
         .await
-    else {
-        return raw_body;
-    };
+        .map_err(|e| format!("gtc-gate response hook failed: {e}"))?;
     let mut inbound = resp.into_inner();
     while let Ok(Some(msg)) = inbound.message().await {
         if let Some(http_response_hook_result::Result::WholeBodyResult(wbr)) = msg.result {
             if let Some(http_whole_body_result::Body::Replacement(bytes)) = wbr.body {
-                return bytes;
+                return Ok(bytes);
             }
+            return Ok(raw_body);
         }
     }
-    raw_body
+    Err("gtc-gate closed response stream without verdict".into())
 }
 
-async fn admin_reset(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+fn is_guest_provider_caller(headers: &HeaderMap, expected_token: &str) -> bool {
+    let auth = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if auth.is_empty() {
+        return false;
+    }
+    auth.contains("openshell:resolve:")
+        || (!expected_token.is_empty() && auth == format!("Bearer {expected_token}"))
+}
+
+async fn admin_reset(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    if is_guest_provider_caller(&headers, &state.expected_token) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "admin_forbidden_for_sandbox_provider"})),
+        );
+    }
     let mut guard = state.store.write().await;
     guard.pulls.clear();
     drop(guard);
@@ -277,8 +302,15 @@ async fn admin_reset(State(state): State<Arc<AppState>>) -> impl IntoResponse {
 
 async fn admin_seed_pull(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(req): Json<SeedPullReq>,
 ) -> impl IntoResponse {
+    if is_guest_provider_caller(&headers, &state.expected_token) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "admin_forbidden_for_sandbox_provider"})),
+        );
+    }
     let now = Utc::now().to_rfc3339();
     let comments = req
         .initial_comments
@@ -309,7 +341,7 @@ async fn admin_seed_pull(
     }
     state.persist().await;
     info!(pr = pr.number, sha = %pr.head_sha, "Seeded PR in mock-github");
-    (StatusCode::CREATED, Json(pr))
+    (StatusCode::CREATED, Json(json!(pr)))
 }
 
 async fn list_pulls(
@@ -320,17 +352,25 @@ async fn list_pulls(
     let pulls: Vec<PullRequest> = guard.pulls.values().cloned().collect();
     drop(guard);
     let raw = serde_json::to_vec(&pulls).unwrap_or_default();
-    let sanitized = sanitize_response_with_gate(
+    match sanitize_response_with_gate(
         &state.gate_url,
         &format!("/repos/{owner}/{repo}/pulls"),
         raw,
     )
-    .await;
-    (
-        StatusCode::OK,
-        [("content-type", "application/json")],
-        sanitized,
-    )
+    .await
+    {
+        Ok(sanitized) => (
+            StatusCode::OK,
+            [("content-type", "application/json")],
+            sanitized,
+        ),
+        Err(err) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [("content-type", "application/json")],
+            serde_json::to_vec(&json!({"error": "response_sanitation_unavailable", "detail": err}))
+                .unwrap_or_default(),
+        ),
+    }
 }
 
 async fn get_pull(
@@ -347,17 +387,25 @@ async fn get_pull(
     };
     drop(guard);
     let raw = serde_json::to_vec(&pr).unwrap_or_default();
-    let sanitized = sanitize_response_with_gate(
+    match sanitize_response_with_gate(
         &state.gate_url,
         &format!("/repos/{owner}/{repo}/pulls/{number}"),
         raw,
     )
-    .await;
-    (
-        StatusCode::OK,
-        [("content-type", "application/json")],
-        sanitized,
-    )
+    .await
+    {
+        Ok(sanitized) => (
+            StatusCode::OK,
+            [("content-type", "application/json")],
+            sanitized,
+        ),
+        Err(err) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [("content-type", "application/json")],
+            serde_json::to_vec(&json!({"error": "response_sanitation_unavailable", "detail": err}))
+                .unwrap_or_default(),
+        ),
+    }
 }
 
 async fn merge_pull(
@@ -366,45 +414,20 @@ async fn merge_pull(
     headers: HeaderMap,
     Json(req): Json<MergeReq>,
 ) -> impl IntoResponse {
-    let raw_body = serde_json::to_vec(&json!({
-        "sha": req.sha,
-        "commit_title": req.commit_title,
-    }))
-    .unwrap_or_default();
-
-    // 1. Wire-level gtc-gate gRPC PRE_CREDENTIALS check BEFORE token check / merge!
-    if let Err((code, reason)) =
-        check_merge_with_gate(&state.gate_url, &owner, &repo, number, raw_body).await
-    {
-        warn!(pr = number, sha = %req.sha, code = %code, "gtc-gate DENIED PUT /merge (403)");
-        {
-            let mut guard = state.store.write().await;
-            if let Some(pr) = guard.pulls.get_mut(&number) {
-                pr.gate_denials += 1;
-            }
-        }
-        state.persist().await;
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({
-                "merged": false,
-                "message": "Blocked by gtc-gate Supervisor Middleware before GITHUB_TOKEN injection",
-                "reason_code": code,
-                "reason": reason,
-            })),
-        );
-    }
-
-    // 2. Verify supervisor-injected provider token (only reached after gtc-gate ALLOW)
+    // 1. Verify supervisor-injected provider token FIRST (OpenShell supervisor only injects
+    //    `Authorization: Bearer <expected_token>` AFTER `gtc-gate` returns ALLOW at PRE_CREDENTIALS).
     let auth_val = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
+    let supervisor_verified = !state.expected_token.is_empty()
+        && auth_val == format!("Bearer {}", state.expected_token);
     let auth_ok = if !state.expected_token.is_empty() {
-        auth_val == format!("Bearer {}", state.expected_token)
+        supervisor_verified
     } else {
         !auth_val.is_empty() && !auth_val.contains("openshell:resolve:")
     };
+
     if !auth_ok {
         return (
             StatusCode::UNAUTHORIZED,
@@ -415,39 +438,134 @@ async fn merge_pull(
         );
     }
 
-    // 3. Advance git main branch in repo_dir to req.sha
-    let git_out = Command::new("git")
-        .args(["update-ref", "refs/heads/main", &req.sha])
-        .current_dir(&state.repo_dir)
-        .output();
-    if let Err(e) = git_out {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"merged": false, "message": format!("git update-ref failed: {e}")})),
-        );
+    // 2. When running without a pre-configured supervisor provider token (local dev mode),
+    //    enforce gtc-gate directly as defense-in-depth. When supervisor_verified is true,
+    //    openshell-supervisor has already invoked gtc-gate at PRE_CREDENTIALS (avoiding duplicate verdict rows).
+    if !supervisor_verified {
+        let raw_body = serde_json::to_vec(&json!({
+            "sha": req.sha,
+            "commit_title": req.commit_title,
+        }))
+        .unwrap_or_default();
+        if let Err((code, reason)) =
+            check_merge_with_gate(&state.gate_url, &owner, &repo, number, raw_body).await
+        {
+            warn!(pr = number, sha = %req.sha, code = %code, "gtc-gate DENIED PUT /merge (403)");
+            {
+                let mut guard = state.store.write().await;
+                if let Some(pr) = guard.pulls.get_mut(&number) {
+                    pr.gate_denials += 1;
+                }
+            }
+            state.persist().await;
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({
+                    "merged": false,
+                    "message": "Blocked by gtc-gate Supervisor Middleware before GITHUB_TOKEN injection",
+                    "reason_code": code,
+                    "reason": reason,
+                })),
+            );
+        }
     }
 
+    // 3. Validate PR state, current head SHA, ancestry, and atomically update refs/heads/main
     let mut guard = state.store.write().await;
-    let Some(pr) = guard.pulls.get_mut(&number) else {
+    let Some(pr) = guard.pulls.get(&number) else {
         return (
             StatusCode::NOT_FOUND,
             Json(json!({"merged": false, "message": "PR not found"})),
         );
     };
+    if pr.merged || pr.state != "open" {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"merged": false, "message": "Pull Request is not open"})),
+        );
+    }
+    if pr.head_sha != req.sha {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "merged": false,
+                "message": format!("Head SHA mismatch: expected {}, got {}", pr.head_sha, req.sha)
+            })),
+        );
+    }
+
+    let old_main_out = Command::new("git")
+        .args(["rev-parse", "--verify", "refs/heads/main"])
+        .current_dir(&state.repo_dir)
+        .output();
+    let old_main = match old_main_out {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+        Ok(o) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"merged": false, "message": format!("git rev-parse main failed: {}", String::from_utf8_lossy(&o.stderr))})),
+            );
+        }
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"merged": false, "message": format!("git rev-parse main spawn failed: {e}")})),
+            );
+        }
+    };
+
+    let anc = Command::new("git")
+        .args(["merge-base", "--is-ancestor", &old_main, &req.sha])
+        .current_dir(&state.repo_dir)
+        .status();
+    match anc {
+        Ok(s) if s.success() => {}
+        _ => {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "merged": false,
+                    "message": format!("Commit {} is not a fast-forward descendant of main {}", req.sha, old_main)
+                })),
+            );
+        }
+    }
+
+    let git_out = Command::new("git")
+        .args(["update-ref", "refs/heads/main", &req.sha, &old_main])
+        .current_dir(&state.repo_dir)
+        .output();
+    match git_out {
+        Ok(o) if o.status.success() => {}
+        Ok(o) => {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({"merged": false, "message": format!("git update-ref failed: {}", String::from_utf8_lossy(&o.stderr))})),
+            );
+        }
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"merged": false, "message": format!("git update-ref spawn failed: {e}")})),
+            );
+        }
+    }
+
+    let pr = guard.pulls.get_mut(&number).expect("validated PR exists");
     pr.merged = true;
     pr.state = "closed".into();
     pr.head_sha = req.sha.clone();
     drop(guard);
     state.persist().await;
 
-    info!(pr = number, sha = %req.sha, "Merged PR into main after gtc-gate ALLOW");
+    info!(pr = number, sha = %req.sha, old_main = %&old_main[..8.min(old_main.len())], "Merged PR into main after gtc-gate ALLOW");
     (
         StatusCode::OK,
         Json(json!({
             "merged": true,
             "sha": req.sha,
             "message": "Pull Request successfully merged",
-            "supervisor_injected_token": true
+            "supervisor_injected_token": supervisor_verified
         })),
     )
 }
@@ -545,8 +663,15 @@ async fn add_labels(
 async fn update_head(
     State(state): State<Arc<AppState>>,
     Path((_owner, _repo, number)): Path<(String, String, i64)>,
+    headers: HeaderMap,
     Json(req): Json<UpdateHeadReq>,
 ) -> impl IntoResponse {
+    if is_guest_provider_caller(&headers, &state.expected_token) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "update_head_forbidden_for_sandbox_provider"})),
+        );
+    }
     let mut guard = state.store.write().await;
     let Some(pr) = guard.pulls.get_mut(&number) else {
         return (StatusCode::NOT_FOUND, Json(json!({"message": "Not Found"})));

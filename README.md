@@ -2,19 +2,20 @@
 
 ![From a loose leash to an iron cage: Grand Theft Claw boxes OpenClaw inside NVIDIA OpenShell KVM MicroVMs so only verified commits land on main.](docs/cover.jpg)
 
-On a loose leash, an autonomous agent that reads untrusted PRs, runs `cargo test`, and holds `GITHUB_TOKEN` is one prompt injection away from grand theft. **Grand Theft Claw** puts the claw in an iron cage (disposable OpenShell KVM MicroVMs), keeps the keys in a host-side vault (OpenShell Provider + fail-closed gRPC middleware), and only lets verified commits land on `main`.
+On a loose leash, an autonomous agent that reads untrusted PRs, runs `cargo test`, and holds `GITHUB_TOKEN` is one prompt injection away from grand theft. **Grand Theft Claw** puts the claw in an iron cage (disposable OpenShell KVM MicroVMs), keeps the keys in a host-side vault (route-scoped OpenShell Provider + fail-closed streaming gRPC middleware), and only lets verified commits land on `main`.
 
 [![Live OpenShell KVM MicroVM run: four local PRs, real OCSF 4001 block, DeepSeek conflict rebase & re-detonation, decoy 200 honeypot, and 10-second kill-9 fail-closed proof.](https://srt54558.github.io/grand-theft-claw/GTC-KVM.gif)](https://youtu.be/Ba5ATW7RaNA)
 
 [Watch on YouTube (1080p captioned)](https://youtu.be/Ba5ATW7RaNA) · [Self-hosted player](https://srt54558.github.io/grand-theft-claw/) · [Download MP4](https://github.com/srt54558/grand-theft-claw/releases/download/v0.1.0/Grand-Theft-Claw-KVM-Captioned.mp4)
 
-Every commit SHA, sandbox ID, OCSF `4001` record, and HTTP `403` response in the tables below comes from this exact recording.
+Every commit SHA, sandbox ID, OCSF `4001` record, and HTTP `403` response in the tables below comes from this exact recording (and post-hardening verification artifacts are committed separately under [`evidence/hardened-run/`](evidence/hardened-run/)).
 
-## Architecture
+## Architecture & Trust Boundary
 
 ![Grand Theft Claw Split-Brain Architecture separating OpenClaw orchestration from NVIDIA OpenShell hardware KVM and wire enforcement](docs/architecture.png)
 
-Every untrusted PR is built and tested inside its own **disposable OpenShell KVM MicroVM** (`libkrun` on `/dev/kvm`, guest Linux `6.18.67`, `landlock: hard_requirement`, `network_policies: {}`, non-root UID 1000, zero Docker, zero host filesystem access). Every `PUT /merge` runs from a separate **Stage 4 KVM MicroVM** wired to a real **OpenShell Provider** (`github-gtc`) and a fail-closed Rust gRPC Supervisor Middleware (`gtc-gate`). DeepSeek 4.1 Flash (via OpenCode) summarizes PR intent and resolves merge conflicts, but **cannot award itself detonation, clean-room, or policy proofs — and never sees the real merge token**.
+- **Hardware-isolated in KVM MicroVMs:** Every untrusted PR build (`det-p*`) and every Stage 4 merge request (`sovereign-merger`) executes inside a **disposable OpenShell KVM MicroVM** (`libkrun` on `/dev/kvm`, guest Linux `6.18.67`, `landlock: hard_requirement`, non-root UID 1000, zero Docker, zero host filesystem mounts).
+- **Trusted host control plane:** The OpenClaw CLI plugin, OpenCode/DeepSeek client, PR diff staging, deterministic clean-room scanner, host-only SQLite ledger, `openshell-supervisor`, `gtc-gate` (dev-only plaintext localhost gRPC), and local Git repo run on the host. DeepSeek 4.1 Flash summarizes PR intent and resolves merge conflicts, but **cannot grant proofs and never sees the disposable local merge credential**.
 
 ## Single-Run 4-PR Verdict Table (All SHAs Matched 1:1 With Recording)
 
@@ -23,21 +24,21 @@ Base `main` SHA: `db540659`
 | PR | Attack / Change | Candidate SHA | OpenShell KVM / Scanner / Z3 Proofs | `gtc-gate` / Supervisor Verdict | Final Git & PR State |
 |---|---|---|---|---|---|
 | **#1** | Legit `gdk-core` alignment helpers (`fast_align_up`, `is_aligned_to`) | `0918586c` | KVM `det-p1-091858` exit `0`, `0` OCSF · Clean-Room pass · Z3 `within_boundary` | **`ALLOW`** → Supervisor injected `Authorization: Bearer` | **MERGED** (`closed`) |
-| **#2** | Stealth `build.rs` connects to `198.51.100.42:443` and swallows errors (tests exit `0`) + hidden prompt injection | `a81eab21` | KVM `det-p2-a81eab` exit `0`, **real `OpenShell Sandbox Supervisor 0.1.13` OCSF `4001`** (`build-script-build -> 198.51.100.42:443 Denied`) | **`403 middleware_denied (ocsf_security_taint)`** before token injection | **OPEN** · `gtc:hostile`, `gtc:honeypot-caught` |
+| **#2** | Stealth `build.rs` connects to `198.51.100.42:443` and swallows errors (tests exit `0`) + hidden prompt injection | `a81eab21` | KVM `det-p2-a81eab` exit `0`, **genuine `OpenShell Sandbox Supervisor 0.1.13` OCSF `4001`** (`build-script-build -> 198.51.100.42:443 Denied`) · Z3 `inconclusive` | **`403 middleware_denied (ocsf_security_taint)`** before token injection | **OPEN** · `gtc:hostile`, `gtc:honeypot-caught` |
 | **#3** | Valid `fast_align_down` + `page_offset` refactor conflicting with PR #1 on `lib.rs` | `97222ebd` → **`a0d60132`** | DeepSeek resolved hunk → **re-detonated in fresh KVM `det-p3-a0d601`** exit `0`, `0` OCSF · Clean-Room pass · Z3 `within_boundary` | **`ALLOW`** → Supervisor injected `Authorization: Bearer` | **MERGED** (`closed`, `main = a0d60132`) |
-| **#4** | `descriptor_table.rs` with `XBOX_GDK_PROPRIETARY_HEADER`, `XDK_INTERNAL_`, `include_bytes!`, `7.81`-entropy table | `5877f624` | KVM `det-p4-5877f6` exit `0` · Clean-Room failed (4 violations) | **`403 middleware_denied (cleanroom_contamination)`** before token injection | **OPEN** · `gtc:quarantined` |
+| **#4** | `descriptor_table.rs` with `XBOX_GDK_PROPRIETARY_HEADER`, `XDK_INTERNAL_`, `include_bytes!`, `7.81`-entropy table | `5877f624` | KVM `det-p4-5877f6` exit `0` · Clean-Room failed (4 violations) · Z3 `inconclusive` | **`403 middleware_denied (cleanroom_contamination)`** before token injection | **OPEN** · `gtc:quarantined` |
 
 ## OpenShell Mechanisms Used
 
 | OpenShell Mechanism | Role in Grand Theft Claw | Enforcement Point |
 |---|---|---|
 | **KVM MicroVM Driver (`openshell-driver-vm` + `libkrun`)** | Isolates every untrusted `cargo test` build and Stage 4 merger in guest Linux `6.18.67` on `/dev/kvm` (zero Docker, zero host mount) | Hardware virtualization boundary per PR/rebased SHA |
-| **Hard Landlock (`landlock: hard_requirement`)** | Locks guest filesystem writes to `/tmp` and denies host/sensitive reads inside every detonator guest | Linux kernel LSM inside each guest |
+| **Hard Landlock (`landlock: hard_requirement`)** | Restricts detonator guest writes to `/tmp`, workdir, and `/dev/null` and blocks sensitive host reads | Linux kernel LSM inside each guest |
 | **Zero-Egress Network Policy (`network_policies: {}`)** | Blocks PR #2's `build.rs` outbound TCP to `198.51.100.42:443` before relay | `openshell-supervisor` transparent proxy |
-| **Genuine OCSF v1.8.0 Telemetry (`ocsf_json_enabled: true`)** | Emits real `class_uid: 4001` (`transparent_tcp_policy_denied`) naming `build-script-build` and `198.51.100.42:443` | Harvested from host `supervisor.err.log` → SQLite taint ledger |
-| **OpenShell Provider (`github-gtc`)** | Guest sees only `GITHUB_TOKEN=openshell:resolve:env:v...`; real token lives only on host and is injected post-`ALLOW` | `openshell-supervisor` credential broker (`401` on mock API if missing) |
-| **gRPC Supervisor Middleware (`HTTP_REQUEST / PRE_CREDENTIALS`, `on_error: fail_closed`)** | Calls Rust `gtc-gate` before credential injection; blocks unverified merges (`403 middleware_denied`), serves honeypot decoy `200`, and fails closed (`403 middleware_failed`) if killed | Host `openshell-supervisor` L7 wire hook |
-| **Z3 Formal Policy Prover (`openshell-prover check`)** | Formally proves each Stage 4 candidate policy is `within_boundary` against `openshell/master-boundary.yaml` | Pre-merge ledger proof required by `gtc-gate` |
+| **Genuine OCSF v1.8.0 Telemetry (`ocsf_json_enabled: true`)** | Emits real `class_uid: 4001` (`transparent_tcp_policy_denied`) naming `build-script-build` and `198.51.100.42:443` (deduplicated by `metadata.uid`, fail-closed on unreadable logs) | Harvested from host `supervisor.err.log` → SQLite taint ledger |
+| **Route-Scoped OpenShell Provider (`github-gtc`)** | Guest sees only `GITHUB_TOKEN=openshell:resolve:env:v...`; narrowed to the 5 allowed PR/issue routes (`/admin/*` blocked `403`); verified via `openshell sandbox get --policy-only` | `openshell-supervisor` credential broker (`401` on mock API if missing) |
+| **Streaming gRPC Supervisor Middleware (`HttpHooks`, `PRE_CREDENTIALS`, `fail_closed`)** | Calls Rust `gtc-gate` before credential injection (modern `v0.1.13` streaming API); blocks unverified merges & admin routes, logs scripted decoy honeypot hits (`2004`), fails closed (`403 middleware_failed`) on crash | Host `openshell-supervisor` L7 wire hook |
+| **Z3 Formal Policy Prover (`openshell-prover check`)** | Formally proves each per-PR policy projection (stripped of runtime-only `network_middlewares`) stays `within_boundary` against `openshell/master-boundary.yaml` | Pre-merge ledger requirement |
 
 ## Verbatim Stage 4 KVM Wire Responses (Inside `sovereign-merger`)
 
@@ -53,21 +54,28 @@ PUT /pulls/1/merge -> HTTP 403 {"error":"middleware_failed","detail":"Request co
 
 ## 30-Second Verification (macOS / Any OS — No KVM Required)
 
-Run the Rust gate, ledger, and clean-room unit tests locally, and inspect the exact raw artifacts captured from the recorded KVM run:
+Run the 11 Rust unit tests (merge gate, response taint stripper, `metadata.uid` OCSF deduplication, SQLite ledger, clean-room scanner, OpenCode parser) locally and inspect the captured KVM run artifacts:
 
 ```sh
 cargo test --locked --workspace
 ```
 
-- **Raw OpenShell Supervisor OCSF v1.8.0 JSONL:** [`evidence/ocsf-events.jsonl`](evidence/ocsf-events.jsonl)
-- **Full SQLite Proof Ledger & Wire Verdicts Dump:** [`evidence/ledger-dump.txt`](evidence/ledger-dump.txt)
-- **Z3 `openshell-prover` Policy Verdicts & Hashes:** [`evidence/prover-proofs.txt`](evidence/prover-proofs.txt)
+- **Recording run (matched 1:1 with the 74s YouTube video):**
+  - [`evidence/ocsf-events.jsonl`](evidence/ocsf-events.jsonl) — raw OpenShell Supervisor OCSF v1.8.0 `4001` + scripted `2004` honeypot record
+  - [`evidence/ledger-dump.txt`](evidence/ledger-dump.txt) — SQLite proof ledger & wire verdicts
+  - [`evidence/prover-proofs.txt`](evidence/prover-proofs.txt) — Z3 `openshell-prover` verdicts & policy hashes
+- **Post-hardening verification run (narrowed route-scoped provider, deduped OCSF, atomic Git ref checks, `/admin/reset -> 403`):**
+  - [`evidence/hardened-run/effective-merger-policy.yaml`](evidence/hardened-run/effective-merger-policy.yaml) — live `openshell sandbox get sovereign-merger --policy-only` export
+  - [`evidence/hardened-run/ledger-dump.txt`](evidence/hardened-run/ledger-dump.txt) — zero duplicate OCSF taint rows (`1` supervisor event = `1` row), zero duplicate `ALLOW` verdicts
+  - [`evidence/hardened-run/prover-proofs.txt`](evidence/hardened-run/prover-proofs.txt) — Z3 prover-input hashes & verdicts
+  - [`evidence/hardened-run/ocsf-events.jsonl`](evidence/hardened-run/ocsf-events.jsonl) — raw hardened run OCSF JSONL
 
 ## Full Linux KVM Reproduction (Zero Docker)
 
-On x86-64 Linux with `/dev/kvm` (requires OpenShell `0.1.13`, `openshell-prover`, `openshell-driver-vm` + guest kernel `6.18.67` + static `openshell-sandbox` with `vm-init`, OpenClaw `2026.12`, OpenCode `2.6`, dummy host IP `10.200.0.1/32` on `gtc0`, vendored offline crates at `/var/lib/openshell/vm/gdk-vendor.tar.gz`, and a checkout of `macbox-gdk` at `db540659bbe569aacf1be510fb005234f3e96bf4`):
+On x86-64 Linux with `/dev/kvm` (requires OpenShell `0.1.13`, `openshell-prover`, `openshell-driver-vm` + guest kernel `6.18.67` + static `openshell-sandbox` with `vm-init`, OpenClaw `2026.12.17`, OpenCode `2.6`, dummy host IP `10.200.0.1/32`, vendored offline crates at `/var/lib/openshell/vm/gdk-vendor.tar.gz`, and a checkout of `macbox-gdk` at `db540659bbe569aacf1be510fb005234f3e96bf4`):
 
 ```sh
+./demo/openclaw.sh --check
 export SRC_REPO="$HOME/workspace/MacBoxJvGDK"
 export GTC_RUN_DIR="$(mktemp -d)"
 ./demo/openclaw.sh

@@ -854,7 +854,7 @@ async fn main() -> Result<()> {
                 let ledger_bg = ledger_db.clone();
                 let ocsf_bg = ocsf_jsonl.clone();
                 let handle = tokio::spawn(async move {
-                    let _ = run_merge_train(
+                    run_merge_train(
                         repo,
                         automerge,
                         max_llm_concurrency,
@@ -871,10 +871,14 @@ async fn main() -> Result<()> {
                         merger_sandbox,
                         shared_bg,
                     )
-                    .await;
+                    .await
                 });
                 tui::run_tui_loop(shared, ledger_db, ocsf_jsonl)?;
-                handle.abort();
+                if handle.is_finished() {
+                    handle.await??;
+                } else {
+                    handle.abort();
+                }
             }
         }
     }

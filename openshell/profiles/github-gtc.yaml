@@ -12,7 +12,22 @@ endpoints:
   - host: 10.200.0.1
     port: 18090
     protocol: rest
-    access: read-write
     enforcement: enforce
     allowed_ips: [10.200.0.1/32]
+    rules:
+      - allow:
+          method: GET
+          path: /repos/srt54558/macbox-gdk/pulls/*
+      - allow:
+          method: PUT
+          path: /repos/srt54558/macbox-gdk/pulls/*/merge
+      - allow:
+          method: POST
+          path: /repos/srt54558/macbox-gdk/pulls/*/emergency-merge
+      - allow:
+          method: POST
+          path: /repos/srt54558/macbox-gdk/issues/*/comments
+      - allow:
+          method: POST
+          path: /repos/srt54558/macbox-gdk/issues/*/labels
 binaries: [/usr/local/bin/python3.12]

@@ -11,6 +11,8 @@ use tracing::{info, warn};
 /// OCSF v1.8.0 security telemetry event subset emitted by OpenShell Gateway & Sandbox Supervisor.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OcsfEvent {
+    #[serde(default)]
+    pub event_uid: String,
     pub class_uid: u32,
     #[serde(default)]
     pub class_name: String,
@@ -94,8 +96,15 @@ pub fn parse_ocsf_line(line: &str) -> Option<OcsfEvent> {
         .get("time")
         .map(|t| t.to_string())
         .unwrap_or_default();
+    let event_uid = v
+        .pointer("/metadata/uid")
+        .and_then(|s| s.as_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("{sandbox_id}:{class_uid}:{time}:{message}"));
 
     Some(OcsfEvent {
+        event_uid,
         class_uid,
         class_name,
         severity_id,
@@ -138,11 +147,23 @@ pub fn ingest_ocsf_file(ledger: &Ledger, path: &Path, offset: u64) -> Result<(u6
         if let Some(ev) = parse_ocsf_line(trimmed) {
             if ev.is_tainting_finding() && !ev.sandbox_id.is_empty() {
                 let summary = format!("[OCSF {}] {}", ev.class_uid, ev.message);
-                ledger.record_ocsf_finding(&ev.sandbox_id, ev.class_uid, &summary)?;
-                if !ev.sandbox_name.is_empty() && ev.sandbox_name != ev.sandbox_id {
-                    ledger.record_ocsf_finding(&ev.sandbox_name, ev.class_uid, &summary)?;
+                if ledger.record_ocsf_finding_with_uid(
+                    &ev.event_uid,
+                    &ev.sandbox_id,
+                    ev.class_uid,
+                    &summary,
+                )? {
+                    findings += 1;
                 }
-                findings += 1;
+                if !ev.sandbox_name.is_empty() && ev.sandbox_name != ev.sandbox_id {
+                    let name_uid = format!("{}#name:{}", ev.event_uid, ev.sandbox_name);
+                    let _ = ledger.record_ocsf_finding_with_uid(
+                        &name_uid,
+                        &ev.sandbox_name,
+                        ev.class_uid,
+                        &summary,
+                    )?;
+                }
             }
         }
     }

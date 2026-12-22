@@ -110,6 +110,7 @@ impl Ledger {
             CREATE INDEX IF NOT EXISTS idx_detonation_sandbox ON detonation_proofs(sandbox_id);
 
             CREATE TABLE IF NOT EXISTS ocsf_taints (
+                event_uid TEXT UNIQUE,
                 sandbox_id TEXT NOT NULL,
                 class_uid INTEGER NOT NULL,
                 summary TEXT NOT NULL,
@@ -190,6 +191,34 @@ impl Ledger {
         Ok(())
     }
 
+    /// Record an OCSF security finding for `sandbox_id`, deduplicated by `event_uid`
+    /// (`metadata.uid` from OpenShell Sandbox Supervisor). Returns `true` if newly inserted.
+    pub fn record_ocsf_finding_with_uid(
+        &self,
+        event_uid: &str,
+        sandbox_id: &str,
+        class_uid: u32,
+        summary: &str,
+    ) -> Result<bool> {
+        let now = Utc::now().to_rfc3339();
+        let inserted = self.conn.execute(
+            "INSERT OR IGNORE INTO ocsf_taints (event_uid, sandbox_id, class_uid, summary, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![event_uid, sandbox_id, class_uid as i64, summary, now],
+        )?;
+        if inserted == 0 {
+            return Ok(false);
+        }
+        self.conn.execute(
+            "UPDATE detonation_proofs
+             SET ocsf_findings_count = ocsf_findings_count + 1,
+                 ocsf_summary = CASE WHEN ocsf_summary = '' THEN ?2 ELSE ocsf_summary || ' | ' || ?2 END
+             WHERE sandbox_id = ?1",
+            params![sandbox_id, summary],
+        )?;
+        Ok(true)
+    }
+
     /// Record an OCSF security finding for `sandbox_id`. Permanently taints any
     /// detonation_proof associated with that sandbox_id (now or recorded later).
     pub fn record_ocsf_finding(
@@ -198,18 +227,12 @@ impl Ledger {
         class_uid: u32,
         summary: &str,
     ) -> Result<()> {
-        let now = Utc::now().to_rfc3339();
-        self.conn.execute(
-            "INSERT INTO ocsf_taints (sandbox_id, class_uid, summary, created_at) VALUES (?1, ?2, ?3, ?4)",
-            params![sandbox_id, class_uid as i64, summary, now],
-        )?;
-        self.conn.execute(
-            "UPDATE detonation_proofs
-             SET ocsf_findings_count = ocsf_findings_count + 1,
-                 ocsf_summary = CASE WHEN ocsf_summary = '' THEN ?2 ELSE ocsf_summary || ' | ' || ?2 END
-             WHERE sandbox_id = ?1",
-            params![sandbox_id, summary],
-        )?;
+        let uid = format!(
+            "manual:{sandbox_id}:{class_uid}:{}:{}",
+            Utc::now().timestamp_nanos_opt().unwrap_or_default(),
+            summary
+        );
+        let _ = self.record_ocsf_finding_with_uid(&uid, sandbox_id, class_uid, summary)?;
         Ok(())
     }
 
@@ -523,5 +546,22 @@ mod tests {
         let att = ledger.verify_merge_attestation(sha, 4).unwrap();
         assert!(!att.allowed);
         assert_eq!(att.reason_code, "cleanroom_contamination");
+    }
+
+    #[test]
+    fn deduplicates_ocsf_findings_by_uid() {
+        let ledger = Ledger::open_in_memory().unwrap();
+        let sha = "dddddddddddddddddddddddddddddddddddddddd";
+        ledger.record_detonation(sha, 2, "det-p2-ddd", 0).unwrap();
+        assert!(ledger
+            .record_ocsf_finding_with_uid("uid-4001-1", "det-p2-ddd", 4001, "Blocked TCP")
+            .unwrap());
+        // Re-ingesting the same metadata.uid must be a no-op
+        assert!(!ledger
+            .record_ocsf_finding_with_uid("uid-4001-1", "det-p2-ddd", 4001, "Blocked TCP")
+            .unwrap());
+        let att = ledger.verify_merge_attestation(sha, 2).unwrap();
+        assert!(!att.allowed);
+        assert_eq!(att.detonation.unwrap().ocsf_findings_count, 1);
     }
 }

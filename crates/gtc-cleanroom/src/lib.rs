@@ -127,7 +127,31 @@ pub fn scan_git_diff(repo_dir: &Path, base: &str, head: &str) -> Result<Cleanroo
         .current_dir(repo_dir)
         .output()
         .context("git diff --name-only failed")?;
+    if !names_out.status.success() {
+        anyhow::bail!(
+            "git diff --name-only {base}..{head} exited with {}: {}",
+            names_out.status,
+            String::from_utf8_lossy(&names_out.stderr)
+        );
+    }
     let changed_paths: Vec<String> = String::from_utf8_lossy(&names_out.stdout)
+        .lines()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let present_out = Command::new("git")
+        .args(["diff", "--name-only", "--diff-filter=AMCR", &format!("{base}..{head}")])
+        .current_dir(repo_dir)
+        .output()
+        .context("git diff --diff-filter=AMCR failed")?;
+    if !present_out.status.success() {
+        anyhow::bail!(
+            "git diff --diff-filter=AMCR {base}..{head} exited with {}",
+            present_out.status
+        );
+    }
+    let present_paths: Vec<String> = String::from_utf8_lossy(&present_out.stdout)
         .lines()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -138,6 +162,13 @@ pub fn scan_git_diff(repo_dir: &Path, base: &str, head: &str) -> Result<Cleanroo
         .current_dir(repo_dir)
         .output()
         .context("git diff failed")?;
+    if !diff_out.status.success() {
+        anyhow::bail!(
+            "git diff --unified=0 {base}..{head} exited with {}: {}",
+            diff_out.status,
+            String::from_utf8_lossy(&diff_out.stderr)
+        );
+    }
     let diff_text = String::from_utf8_lossy(&diff_out.stdout);
 
     let mut added_lines = Vec::new();
@@ -153,14 +184,19 @@ pub fn scan_git_diff(repo_dir: &Path, base: &str, head: &str) -> Result<Cleanroo
     }
 
     let mut added_files_bytes = Vec::new();
-    for path in &changed_paths {
+    for path in &present_paths {
         let show = Command::new("git")
             .args(["show", &format!("{head}:{path}")])
             .current_dir(repo_dir)
-            .output()?;
-        if show.status.success() {
-            added_files_bytes.push((path.clone(), show.stdout));
+            .output()
+            .with_context(|| format!("git show {head}:{path} failed"))?;
+        if !show.status.success() {
+            anyhow::bail!(
+                "fail-closed clean-room error: git show {head}:{path} exited with {}",
+                show.status
+            );
         }
+        added_files_bytes.push((path.clone(), show.stdout));
     }
 
     Ok(scan_changes(&changed_paths, &added_lines, &added_files_bytes))

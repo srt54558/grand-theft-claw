@@ -185,10 +185,51 @@ impl HttpHooks for GtcGateService {
             while let Some(Ok(ev)) = inbound.next().await {
                 match ev.event {
                     Some(http_request_hook_event::Event::Preflight(pre)) => {
-                        let offered_max = pre.limits.as_ref().map(|l| l.max_whole_body_bytes).filter(|&b| b > 0).unwrap_or(262_144);
+                        let offered_max = pre
+                            .limits
+                            .as_ref()
+                            .map(|l| l.max_whole_body_bytes)
+                            .unwrap_or(0);
                         let target = pre.request.and_then(|r| r.target);
                         if let Some(t) = target {
+                            // Explicitly block mock administrative / state-mutation endpoints if reached via supervisor
+                            if t.path.starts_with("/admin/") || t.path.ends_with("/update-head") {
+                                warn!(path = %t.path, method = %t.method, "gtc-gate DENIED unauthorized admin/state route");
+                                let _ = tx
+                                    .send(Ok(HttpRequestHookResult {
+                                        result: Some(http_request_hook_result::Result::Deny(
+                                            HttpDenial {
+                                                diagnostics: Some(MiddlewareDiagnostics {
+                                                    reason_code: "unauthorized_admin_route".into(),
+                                                    reason: "Administrative and state-mutation endpoints are forbidden from KVM sandboxes".into(),
+                                                    ..Default::default()
+                                                }),
+                                            },
+                                        )),
+                                    }))
+                                    .await;
+                                break;
+                            }
                             if let Some(merge) = merge_gate::parse_merge_route(&t.method, &t.path) {
+                                // Per supervisor_middleware.proto:292-300, max_whole_body_bytes == 0 means whole-body
+                                // inspection is unavailable; fail closed rather than allowing an uninspected merge.
+                                if offered_max == 0 {
+                                    warn!(path = %t.path, "gtc-gate DENIED merge: supervisor advertised max_whole_body_bytes=0");
+                                    let _ = tx
+                                        .send(Ok(HttpRequestHookResult {
+                                            result: Some(http_request_hook_result::Result::Deny(
+                                                HttpDenial {
+                                                    diagnostics: Some(MiddlewareDiagnostics {
+                                                        reason_code: "whole_body_inspection_unavailable".into(),
+                                                        reason: "Fail-closed: supervisor did not advertise a positive whole-body inspection limit".into(),
+                                                        ..Default::default()
+                                                    }),
+                                                },
+                                            )),
+                                        }))
+                                        .await;
+                                    break;
+                                }
                                 active_merge = Some(merge);
                                 let _ = tx
                                     .send(Ok(HttpRequestHookResult {

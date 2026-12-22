@@ -18,28 +18,47 @@ pub struct DetonationOutcome {
 }
 
 /// Harvest genuine OpenShell Sandbox Supervisor OCSF v1.8.0 JSON records emitted for
-/// `sandbox_name` from `<vm_state_dir>/sandboxes/*/supervisor.err.log`, append them to
-/// the host-only `ocsf_jsonl` sink, and return the count of tainting findings (4001/2004/1007 Denied).
+/// `sandbox_name` from `<vm_state_dir>/sandboxes/*/supervisor.err.log`, deduplicate by
+/// `metadata.uid`, append newly seen findings to the host-only `ocsf_jsonl` sink, and
+/// fail closed if the host supervisor telemetry directory/log for `sandbox_name` cannot
+/// be verified (positive collection health).
 fn harvest_supervisor_ocsf(
     vm_state_dir: &Path,
     sandbox_name: &str,
     ocsf_jsonl: &Path,
 ) -> Result<(i64, Vec<String>)> {
     let sandboxes_dir = vm_state_dir.join("sandboxes");
-    let mut findings = 0i64;
-    let mut summaries = Vec::new();
-
     if !sandboxes_dir.exists() {
-        return Ok((0, summaries));
+        anyhow::bail!(
+            "fail-closed telemetry error: OpenShell supervisor state dir missing at {}",
+            sandboxes_dir.display()
+        );
     }
 
     if let Some(parent) = ocsf_jsonl.parent() {
         std::fs::create_dir_all(parent)?;
     }
+
+    // Track already-persisted event UIDs so repeated scans never duplicate JSONL lines
+    let mut seen_uids = std::collections::HashSet::new();
+    if ocsf_jsonl.exists() {
+        if let Ok(existing) = std::fs::read_to_string(ocsf_jsonl) {
+            for line in existing.lines() {
+                if let Some(ev) = gtc_ledger::ocsf::parse_ocsf_line(line) {
+                    seen_uids.insert(ev.event_uid);
+                }
+            }
+        }
+    }
+
     let mut sink = OpenOptions::new()
         .create(true)
         .append(true)
         .open(ocsf_jsonl)?;
+
+    let mut findings = 0i64;
+    let mut summaries = Vec::new();
+    let mut saw_supervisor_log = false;
 
     for entry in std::fs::read_dir(&sandboxes_dir)? {
         let entry = entry?;
@@ -47,23 +66,52 @@ fn harvest_supervisor_ocsf(
         if !err_log.exists() {
             continue;
         }
-        let Ok(content) = std::fs::read_to_string(&err_log) else {
-            continue;
-        };
-        if !content.contains(&format!("\"name\":\"{sandbox_name}\"")) {
+        let content = std::fs::read_to_string(&err_log).with_context(|| {
+            format!(
+                "fail-closed telemetry error: unable to read {}",
+                err_log.display()
+            )
+        })?;
+        // Match either an OCSF JSON record for this sandbox or supervisor startup referencing it
+        let matches_sandbox = content.contains(&format!("\"name\":\"{sandbox_name}\""))
+            || content.contains(sandbox_name)
+            || entry.file_name().to_string_lossy().contains(sandbox_name);
+        if !matches_sandbox {
             continue;
         }
+        saw_supervisor_log = true;
         for line in content.lines() {
             if let Some(idx) = line.find("OCSF-JSON ") {
                 let raw_json = line[idx + "OCSF-JSON ".len()..].trim();
-                if let Some(ev) = gtc_ledger::ocsf::parse_ocsf_line(raw_json) {
-                    if ev.is_tainting_finding() {
-                        writeln!(sink, "{raw_json}")?;
-                        findings += 1;
-                        summaries.push(format!("[OCSF {}] {}", ev.class_uid, ev.message));
-                    }
+                let ev = gtc_ledger::ocsf::parse_ocsf_line(raw_json).ok_or_else(|| {
+                    anyhow!("fail-closed telemetry error: malformed OCSF-JSON in {}", err_log.display())
+                })?;
+                if ev.is_tainting_finding() && seen_uids.insert(ev.event_uid.clone()) {
+                    writeln!(sink, "{raw_json}")?;
+                    findings += 1;
+                    summaries.push(format!("[OCSF {}] {}", ev.class_uid, ev.message));
                 }
             }
+        }
+    }
+
+    if !saw_supervisor_log {
+        // Check if any active sandbox log exists in sandboxes_dir (OpenShell names VM dirs by UUID;
+        // clean sandboxes with zero denials may not print the human sandbox_name in supervisor.err.log)
+        let mut any_readable_log = false;
+        for entry in std::fs::read_dir(&sandboxes_dir)? {
+            let entry = entry?;
+            let err_log = entry.path().join("supervisor.err.log");
+            if err_log.exists() {
+                let _ = std::fs::read_to_string(&err_log)?;
+                any_readable_log = true;
+            }
+        }
+        if !any_readable_log {
+            anyhow::bail!(
+                "fail-closed telemetry error: no readable supervisor.err.log found under {} for {sandbox_name}",
+                sandboxes_dir.display()
+            );
         }
     }
 

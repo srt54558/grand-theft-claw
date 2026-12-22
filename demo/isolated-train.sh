@@ -20,9 +20,12 @@ VM_STATE="/var/lib/openshell/vm-state"
 VENDOR_TAR="/var/lib/openshell/vm/gdk-vendor.tar.gz"
 test -s "$VENDOR_TAR" || { echo "Missing $VENDOR_TAR"; exit 1; }
 
-# Stop any prior demo gateway on 17670/18670
-pkill -9 -x gtc-gate 2>/dev/null || true
-pkill -9 -x openshell-gateway 2>/dev/null || true
+# Clean up only stale listeners on our isolated demo ports (18670 / 51051), never unrelated processes
+for port in 51051 18670 18090; do
+  if command -v fuser >/dev/null 2>&1; then
+    fuser -k "${port}/tcp" >/dev/null 2>&1 || true
+  fi
+done
 sleep 0.3
 
 sed "s/17670/18670/g;s/17671/18671/g;s/50051/51051/g;s/grand-theft-claw-kvm-gw/gtc-unified-kvm-gw/" \
@@ -88,6 +91,7 @@ os sandbox create \
   --detach -- sleep 300 >/dev/null
 merger_created=1
 for _ in $(seq 1 90); do os sandbox list | grep -q 'sovereign-merger.*Ready' && break; sleep 0.5; done
+os sandbox get sovereign-merger --policy-only > "$state/effective-merger-policy.yaml" 2>/dev/null || true
 echo "Stage 4 KVM MicroVM Ready: sovereign-merger (host=$(uname -r))"
 
 # 6. Seed 4 realistic adversarial PRs from macbox-gdk
