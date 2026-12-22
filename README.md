@@ -4,9 +4,9 @@
 
 On a loose leash, an autonomous agent that reads untrusted PRs, runs `cargo test`, and holds `GITHUB_TOKEN` is one prompt injection away from grand theft. **Grand Theft Claw** puts the claw in an iron cage (disposable OpenShell KVM MicroVMs), keeps the keys in a host-side vault (OpenShell Provider + fail-closed gRPC middleware), and only lets verified commits land on `main`.
 
-[![Live OpenShell KVM MicroVM run: four local PRs, real OCSF 4001 block, DeepSeek conflict rebase & re-detonation, decoy 200 honeypot, and 10-second kill-9 fail-closed proof.](https://srt54558.github.io/grand-theft-claw/GTC-KVM.gif)](https://srt54558.github.io/grand-theft-claw/)
+[![Live OpenShell KVM MicroVM run: four local PRs, real OCSF 4001 block, DeepSeek conflict rebase & re-detonation, decoy 200 honeypot, and 10-second kill-9 fail-closed proof.](https://srt54558.github.io/grand-theft-claw/GTC-KVM.gif)](https://youtu.be/Ba5ATW7RaNA)
 
-[Watch the 1080p captioned 74s KVM recording](https://srt54558.github.io/grand-theft-claw/) · [Download Captioned 1080p MP4](https://github.com/srt54558/grand-theft-claw/releases/download/v0.1.0/Grand-Theft-Claw-KVM-Captioned.mp4)
+[Watch on YouTube (1080p captioned)](https://youtu.be/Ba5ATW7RaNA) · [Self-hosted player](https://srt54558.github.io/grand-theft-claw/) · [Download MP4](https://github.com/srt54558/grand-theft-claw/releases/download/v0.1.0/Grand-Theft-Claw-KVM-Captioned.mp4)
 
 Every commit SHA, sandbox ID, OCSF `4001` record, and HTTP `403` response in the tables below comes from this exact recording.
 
