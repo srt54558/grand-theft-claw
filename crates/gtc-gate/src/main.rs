@@ -1,4 +1,4 @@
-use airlock_gate::AirlockGateService;
+use gtc_gate::GtcGateService;
 use anyhow::Result;
 use clap::Parser;
 use std::net::SocketAddr;
@@ -7,15 +7,15 @@ use tonic::transport::Server;
 use tracing::info;
 
 #[derive(Parser)]
-#[command(name = "airlock-gate", about = "CleanRoom Airlock gRPC Supervisor Middleware")]
+#[command(name = "gtc-gate", about = "Grand Theft Claw gRPC Supervisor Middleware")]
 struct Cli {
     #[arg(long, default_value = "127.0.0.1:50051")]
     listen: SocketAddr,
-    #[arg(long, default_value = "/var/lib/airlock/ledger.db")]
+    #[arg(long, default_value = "/var/lib/gtc/ledger.db")]
     ledger_db: PathBuf,
-    #[arg(long, default_value = "/var/lib/airlock/ocsf-events.jsonl")]
+    #[arg(long, default_value = "/var/lib/gtc/ocsf-events.jsonl")]
     ocsf_jsonl: PathBuf,
-    #[arg(long, default_value = "urn:cleanroom-airlock:gate")]
+    #[arg(long, default_value = "urn:grand-theft-claw:gate")]
     audience: String,
 }
 
@@ -29,13 +29,13 @@ async fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
-    let _ = airlock_ledger::Ledger::open(&cli.ledger_db)?;
-    airlock_ledger::ocsf::spawn_ocsf_tailer(cli.ledger_db.clone(), cli.ocsf_jsonl.clone()).await;
+    let _ = gtc_ledger::Ledger::open(&cli.ledger_db)?;
+    gtc_ledger::ocsf::spawn_ocsf_tailer(cli.ledger_db.clone(), cli.ocsf_jsonl.clone()).await;
 
-    let svc = AirlockGateService::new(cli.ledger_db, cli.ocsf_jsonl, cli.audience);
+    let svc = GtcGateService::new(cli.ledger_db, cli.ocsf_jsonl, cli.audience);
     let (mw_server, hooks_server) = svc.into_servers();
 
-    info!(addr = %cli.listen, "Starting airlock-gate OpenShell Supervisor Middleware");
+    info!(addr = %cli.listen, "Starting gtc-gate OpenShell Supervisor Middleware");
     Server::builder()
         .add_service(mw_server)
         .add_service(hooks_server)

@@ -149,7 +149,7 @@ pub fn ingest_ocsf_file(ledger: &Ledger, path: &Path, offset: u64) -> Result<(u6
     Ok((pos, findings))
 }
 
-/// Continuously tail `/var/lib/airlock/ocsf-events.jsonl` in the background.
+/// Continuously tail `/var/lib/gtc/ocsf-events.jsonl` in the background.
 pub async fn spawn_ocsf_tailer(db_path: PathBuf, ocsf_path: PathBuf) {
     tokio::spawn(async move {
         let mut offset = 0u64;

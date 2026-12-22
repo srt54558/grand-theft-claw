@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-airlock-gate = { path = "../airlock-gate" }
+gtc-gate = { path = "../gtc-gate" }
 anyhow.workspace = true
 axum.workspace = true
 chrono.workspace = true

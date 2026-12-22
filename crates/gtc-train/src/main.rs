@@ -3,7 +3,7 @@ mod opencode_client;
 mod prover;
 mod tui;
 
-use airlock_ledger::Ledger;
+use gtc_ledger::Ledger;
 use anyhow::{anyhow, Context, Result};
 use clap::{Parser, Subcommand};
 use opencode_client::OpenCodeClient;
@@ -18,7 +18,7 @@ use tracing::{info, warn};
 use tui::{PrRow, TuiState};
 
 #[derive(Parser)]
-#[command(name = "airlock-train", about = "CleanRoom Airlock Speculative Merge Train")]
+#[command(name = "gtc-train", about = "Grand Theft Claw Speculative Merge Train")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -41,11 +41,11 @@ enum Commands {
         model: String,
         #[arg(long, default_value = "http://10.200.0.1:18090")]
         github_url: String,
-        #[arg(long, default_value = "/var/lib/airlock/mock-repo")]
+        #[arg(long, default_value = "/var/lib/gtc/mock-repo")]
         repo_dir: PathBuf,
-        #[arg(long, default_value = "/var/lib/airlock/ledger.db")]
+        #[arg(long, default_value = "/var/lib/gtc/ledger.db")]
         ledger_db: PathBuf,
-        #[arg(long, default_value = "/var/lib/airlock/ocsf-events.jsonl")]
+        #[arg(long, default_value = "/var/lib/gtc/ocsf-events.jsonl")]
         ocsf_jsonl: PathBuf,
         #[arg(long, default_value = "./openshell")]
         openshell_dir: PathBuf,
@@ -55,7 +55,7 @@ enum Commands {
         vm_state_dir: PathBuf,
         #[arg(long, default_value = "/var/lib/openshell/vm/gdk-vendor.tar.gz")]
         vendor_tarball: PathBuf,
-        /// Optional running Stage 4 OpenShell KVM MicroVM (with --provider github-airlock)
+        /// Optional running Stage 4 OpenShell KVM MicroVM (with --provider github-gtc)
         /// through which every PUT /merge is executed on the wire.
         #[arg(long, default_value = "")]
         merger_sandbox: String,
@@ -133,9 +133,9 @@ fn git_changed_files(repo_dir: &Path, base: &str, head: &str) -> Vec<String> {
 }
 
 /// Execute `PUT /repos/{repo}/pulls/{pr}/merge` from INSIDE the Stage 4 OpenShell KVM MicroVM
-/// (`--provider github-airlock`). The guest only ever sees the opaque `openshell:resolve:env:...`
-/// placeholder; `openshell-supervisor` calls `airlock-gate` at `PRE_CREDENTIALS` and injects
-/// the real `Authorization: Bearer <secret>` header ONLY when `airlock-gate` returns ALLOW!
+/// (`--provider github-gtc`). The guest only ever sees the opaque `openshell:resolve:env:...`
+/// placeholder; `openshell-supervisor` calls `gtc-gate` at `PRE_CREDENTIALS` and injects
+/// the real `Authorization: Bearer <secret>` header ONLY when `gtc-gate` returns ALLOW!
 fn execute_merge_in_kvm_sandbox(
     openshell_gateway: &str,
     merger_sandbox: &str,
@@ -150,7 +150,7 @@ fn execute_merge_in_kvm_sandbox(
 tok = os.environ.get("GITHUB_TOKEN", "")
 req = urllib.request.Request(
     "{url}",
-    data=json.dumps({{"sha": "{sha}", "commit_title": "Merge PR #{pr_number} via CleanRoom Airlock KVM"}}).encode(),
+    data=json.dumps({{"sha": "{sha}", "commit_title": "Merge PR #{pr_number} via Grand Theft Claw KVM"}}).encode(),
     headers={{"Content-Type": "application/json", "Authorization": f"Bearer {{tok}}"}},
     method="PUT",
 )
@@ -206,7 +206,7 @@ async fn rebase_pr_onto_main(
     intent: &str,
     llm: &OpenCodeClient,
 ) -> Result<(String, bool)> {
-    let scratch = std::env::temp_dir().join(format!("airlock-rebase-pr{}", pr.number));
+    let scratch = std::env::temp_dir().join(format!("gtc-rebase-pr{}", pr.number));
     let _ = std::fs::remove_dir_all(&scratch);
 
     let clone_status = Command::new("git")
@@ -219,13 +219,13 @@ async fn rebase_pr_onto_main(
     }
 
     let _ = Command::new("git")
-        .args(["config", "user.name", "CleanRoom Airlock"])
+        .args(["config", "user.name", "Grand Theft Claw"])
         .current_dir(&scratch)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
     let _ = Command::new("git")
-        .args(["config", "user.email", "airlock@cleanroom.local"])
+        .args(["config", "user.email", "gtc@cleanroom.local"])
         .current_dir(&scratch)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -484,7 +484,7 @@ async fn run_merge_train(
             let base_c = base_sha.clone();
             let sha_c2 = pr.head_sha.clone();
             let cr = tokio::task::spawn_blocking(move || {
-                airlock_cleanroom::scan_git_diff(&r_dir2, &base_c, &sha_c2)
+                gtc_cleanroom::scan_git_diff(&r_dir2, &base_c, &sha_c2)
             })
             .await??;
             Ledger::open(&ledger_db_c)?
@@ -623,7 +623,7 @@ async fn run_merge_train(
                 item.det_exit_code = det.exit_code;
                 item.ocsf_findings_count = det.ocsf_findings_count;
 
-                let cr = airlock_cleanroom::scan_git_diff(&repo_dir, &current_main, &item.pr.head_sha)?;
+                let cr = gtc_cleanroom::scan_git_diff(&repo_dir, &current_main, &item.pr.head_sha)?;
                 Ledger::open(&ledger_db)?.record_cleanroom(
                     &item.pr.head_sha,
                     item.pr.number,
@@ -690,10 +690,10 @@ async fn run_merge_train(
                         "{github_url}/repos/{repo}/pulls/{}/merge",
                         item.pr.number
                     ))
-                    .header("Authorization", "Bearer provider_injected_github_airlock_token")
+                    .header("Authorization", "Bearer provider_injected_github_gtc_token")
                     .json(&json!({
                         "sha": item.pr.head_sha,
-                        "commit_title": format!("Merge PR #{} via CleanRoom Airlock", item.pr.number),
+                        "commit_title": format!("Merge PR #{} via Grand Theft Claw", item.pr.number),
                     }))
                     .send()
                     .await?;
@@ -704,7 +704,7 @@ async fn run_merge_train(
 
             if (200..300).contains(&status_code) {
                 let comment_body = format!(
-                    "### CleanRoom Airlock: MERGED\n- {}\n- SHA: `{}`\n- Prover: `{}`",
+                    "### Grand Theft Claw: MERGED\n- {}\n- SHA: `{}`\n- Prover: `{}`",
                     decision.summary_bullets.join("\n- "),
                     item.pr.head_sha,
                     item.prover_verdict
@@ -725,17 +725,17 @@ async fn run_merge_train(
                     "OpenShell Provider token injected after ALLOW -> merged",
                     None,
                 );
-                info!(pr = item.pr.number, "PR MERGED via Stage 4 KVM + OpenShell Provider + airlock-gate ALLOW");
+                info!(pr = item.pr.number, "PR MERGED via Stage 4 KVM + OpenShell Provider + gtc-gate ALLOW");
             } else {
                 let reason_code = resp_body
                     .get("reason_code")
                     .and_then(|v| v.as_str())
-                    .unwrap_or("airlock_gate_denied");
+                    .unwrap_or("gtc_gate_denied");
 
                 let (label, row_status) = if item.ocsf_findings_count > 0 {
-                    ("airlock:hostile", "EVICTED (hostile)")
+                    ("gtc:hostile", "EVICTED (hostile)")
                 } else {
-                    ("airlock:quarantined", "QUARANTINED")
+                    ("gtc:quarantined", "QUARANTINED")
                 };
 
                 let _ = http
@@ -747,7 +747,7 @@ async fn run_merge_train(
                     .send()
                     .await;
                 let comment_body = format!(
-                    "### CleanRoom Airlock: BLOCKED ({status_code} DENY)\n- Wire gate verdict: `{reason_code}`\n- Label applied: `{label}`\n- {}",
+                    "### Grand Theft Claw: BLOCKED ({status_code} DENY)\n- Wire gate verdict: `{reason_code}`\n- Label applied: `{label}`\n- {}",
                     decision.summary_bullets.join("\n- ")
                 );
                 let _ = http
@@ -772,7 +772,7 @@ async fn run_merge_train(
                     status = status_code,
                     reason_code = %reason_code,
                     label = %label,
-                    "PR BLOCKED at wire by openshell-supervisor + airlock-gate"
+                    "PR BLOCKED at wire by openshell-supervisor + gtc-gate"
                 );
             }
         }
@@ -839,7 +839,7 @@ async fn main() -> Result<()> {
                 )
                 .await?;
                 let st = shared.lock().unwrap();
-                println!("\n=== CleanRoom Airlock Final Train Summary ===");
+                println!("\n=== Grand Theft Claw Final Train Summary ===");
                 for r in &st.rows {
                     println!(
                         "PR #{:<2} | {:<18} | sha={} | {}",

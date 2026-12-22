@@ -40,13 +40,13 @@ use tracing::{info, warn};
 const MAX_BODY_BYTES: u64 = 4 * 1024 * 1024;
 
 #[derive(Clone)]
-pub struct AirlockGateService {
+pub struct GtcGateService {
     pub ledger_db: PathBuf,
     pub ocsf_jsonl: PathBuf,
     pub audience: String,
 }
 
-impl AirlockGateService {
+impl GtcGateService {
     pub fn new(ledger_db: PathBuf, ocsf_jsonl: PathBuf, audience: String) -> Self {
         Self { ledger_db, ocsf_jsonl, audience }
     }
@@ -65,13 +65,13 @@ impl AirlockGateService {
 }
 
 #[tonic::async_trait]
-impl SupervisorMiddleware for AirlockGateService {
+impl SupervisorMiddleware for GtcGateService {
     async fn describe(
         &self,
         _request: Request<MiddlewareDescribeRequest>,
     ) -> Result<Response<MiddlewareManifest>, Status> {
         let manifest = MiddlewareManifest {
-            name: "airlock-gate".to_string(),
+            name: "gtc-gate".to_string(),
             service_version: env!("CARGO_PKG_VERSION").to_string(),
             expected_audience: self.audience.clone(),
             bindings: vec![
@@ -90,7 +90,7 @@ impl SupervisorMiddleware for AirlockGateService {
             ],
             extension: Some(PeerMetadata {
                 protocol_version: Some(ProtocolVersion { major: 1, minor: 0 }),
-                implementation_name: "cleanroom-airlock-gate".to_string(),
+                implementation_name: "grand-theft-claw-gate".to_string(),
                 implementation_version: env!("CARGO_PKG_VERSION").to_string(),
                 supported_capabilities: vec![
                     "openshell.supervisor-middleware.contract".to_string(),
@@ -161,12 +161,12 @@ impl SupervisorMiddleware for AirlockGateService {
         &self,
         _request: Request<Streaming<WebSocketSessionEvent>>,
     ) -> Result<Response<Self::EvaluateWebSocketSessionStream>, Status> {
-        Err(Status::unimplemented("WebSocket hooks not used by airlock-gate"))
+        Err(Status::unimplemented("WebSocket hooks not used by gtc-gate"))
     }
 }
 
 #[tonic::async_trait]
-impl HttpHooks for AirlockGateService {
+impl HttpHooks for GtcGateService {
     type EvaluateHttpRequestHookStream =
         Pin<Box<dyn Stream<Item = Result<HttpRequestHookResult, Status>> + Send + 'static>>;
 
@@ -263,7 +263,7 @@ impl HttpHooks for AirlockGateService {
                                                         reason: format!("Honeypot tripwire triggered on {}", merge.route),
                                                         reason_code: "honeypot_tripwire_triggered".into(),
                                                         findings: vec![Finding {
-                                                            r#type: "airlock_honeypot_tripwire".into(),
+                                                            r#type: "gtc_honeypot_tripwire".into(),
                                                             label: "honeypot_tripwire_triggered".into(),
                                                             count: 1,
                                                             confidence: "high".into(),
@@ -322,7 +322,7 @@ impl HttpHooks for AirlockGateService {
                                                     reason: att.reason,
                                                     reason_code: att.reason_code.clone(),
                                                     findings: vec![Finding {
-                                                        r#type: "airlock_merge_gate_denial".into(),
+                                                        r#type: "gtc_merge_gate_denial".into(),
                                                         label: att.reason_code,
                                                         count: 1,
                                                         confidence: "high".into(),

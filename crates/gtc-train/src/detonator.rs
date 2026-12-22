@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-use airlock_ledger::Ledger;
+use gtc_ledger::Ledger;
 use anyhow::{anyhow, Context, Result};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -56,7 +56,7 @@ fn harvest_supervisor_ocsf(
         for line in content.lines() {
             if let Some(idx) = line.find("OCSF-JSON ") {
                 let raw_json = line[idx + "OCSF-JSON ".len()..].trim();
-                if let Some(ev) = airlock_ledger::ocsf::parse_ocsf_line(raw_json) {
+                if let Some(ev) = gtc_ledger::ocsf::parse_ocsf_line(raw_json) {
                     if ev.is_tainting_finding() {
                         writeln!(sink, "{raw_json}")?;
                         findings += 1;
@@ -93,8 +93,8 @@ pub fn detonate_commit(
     let policy_path = openshell_dir.join("policies/02-nuclear-detonator.yaml");
 
     // 1. Package PR snapshot + vendored offline crates into a tarball for `openshell sandbox upload`
-    let stage_dir = std::env::temp_dir().join(format!("airlock-stage-{sandbox_name}"));
-    let tar_path = std::env::temp_dir().join(format!("airlock-pr-{sandbox_name}.tar.gz"));
+    let stage_dir = std::env::temp_dir().join(format!("gtc-stage-{sandbox_name}"));
+    let tar_path = std::env::temp_dir().join(format!("gtc-pr-{sandbox_name}.tar.gz"));
     let _ = std::fs::remove_dir_all(&stage_dir);
     let _ = std::fs::remove_file(&tar_path);
     std::fs::create_dir_all(&stage_dir)?;
@@ -289,7 +289,7 @@ pub fn detonate_commit(
     // 7. Record detonation proof & ingest OCSF events into host-only SQLite ledger
     let ledger = Ledger::open(ledger_db)?;
     ledger.record_detonation(sha, pr_number, &sandbox_name, exit_code)?;
-    let _ = airlock_ledger::ocsf::ingest_ocsf_file(&ledger, ocsf_jsonl, 0)?;
+    let _ = gtc_ledger::ocsf::ingest_ocsf_file(&ledger, ocsf_jsonl, 0)?;
 
     Ok(DetonationOutcome {
         sandbox_id: sandbox_name,

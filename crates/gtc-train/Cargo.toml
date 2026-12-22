@@ -1,11 +1,11 @@
 [package]
-name = "airlock-train"
+name = "gtc-train"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-airlock-cleanroom = { path = "../airlock-cleanroom" }
-airlock-ledger = { path = "../airlock-ledger" }
+gtc-cleanroom = { path = "../gtc-cleanroom" }
+gtc-ledger = { path = "../gtc-ledger" }
 anyhow.workspace = true
 chrono.workspace = true
 clap.workspace = true

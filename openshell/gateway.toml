@@ -1,4 +1,4 @@
-# CleanRoom Airlock — Real NVIDIA OpenShell v0.1.13 KVM MicroVM Gateway (libkrun + /dev/kvm)
+# Grand Theft Claw — Real NVIDIA OpenShell v0.1.13 KVM MicroVM Gateway (libkrun + /dev/kvm)
 [openshell]
 version = 2
 
@@ -16,7 +16,7 @@ allow_unauthenticated_users = true
 signing_key_path = "/var/lib/openshell/pki/jwt/signing.pem"
 public_key_path  = "/var/lib/openshell/pki/jwt/public.pem"
 kid_path         = "/var/lib/openshell/pki/jwt/kid"
-gateway_id       = "cleanroom-airlock-kvm-gw"
+gateway_id       = "grand-theft-claw-kvm-gw"
 
 [openshell.drivers.vm]
 grpc_endpoint        = "http://127.0.0.1:17670"
@@ -30,11 +30,11 @@ mem_mib              = 2048
 overlay_disk_mib     = 4096
 
 [[openshell.supervisor.middleware]]
-name                     = "airlock-gate"
+name                     = "gtc-gate"
 grpc_endpoint            = "http://127.0.0.1:50051"
 max_payload_bytes        = 262144
 binding_policy           = "exact"
 bindings                 = ["http_request_pre_credentials", "http_response_pre_return"]
 timeout                  = "5s"
-audience                 = "urn:cleanroom-airlock:gate"
+audience                 = "urn:grand-theft-claw:gate"
 allow_insecure_transport = true

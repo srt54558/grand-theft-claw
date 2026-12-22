@@ -1,13 +1,11 @@
 [package]
-name = "airlock-ledger"
+name = "gtc-cleanroom"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-chrono.workspace = true
-rusqlite.workspace = true
+clap.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
-tracing.workspace = true

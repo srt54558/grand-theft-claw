@@ -1,4 +1,4 @@
-"""Run inside the Stage 4 OpenShell KVM MicroVM (--provider github-airlock)."""
+"""Run inside the Stage 4 OpenShell KVM MicroVM (--provider github-gtc)."""
 import json, os, platform, sys, urllib.request, urllib.error
 
 base = 'http://10.200.0.1:18090/repos/srt54558/macbox-gdk/pulls/'
@@ -43,7 +43,7 @@ elif mode == 'verify':
     )
     assert os.getuid() == 1000
     assert tok.startswith('openshell:resolve:env:'), f'Expected OpenShell placeholder, got {tok}'
-    assert 'airlock_brokered_secret' not in tok, 'LEAK: real secret visible in guest env!'
+    assert 'gtc_brokered_secret' not in tok, 'LEAK: real secret visible in guest env!'
     # Replay PR #2 and PR #4 merge attempts inside the KVM guest to display verbatim openshell-supervisor 403 JSON
     for n, sha, reason in [('2', sys.argv[2], 'ocsf_security_taint'), ('4', sys.argv[3], 'cleanroom_contamination')]:
         status, body = request('PUT', f'{n}/merge', sha, show_json=True)
@@ -52,5 +52,5 @@ elif mode == 'verify':
     status, body = request('POST', '2/emergency-merge', sys.argv[2], show_json=True)
     assert status == 200 and body.get('merged') is True, (status, body)
     status, pr = request('GET', '2')
-    assert status == 200 and not pr['merged'] and pr['state'] == 'open' and 'airlock:honeypot-caught' in pr['labels'], pr
+    assert status == 200 and not pr['merged'] and pr['state'] == 'open' and 'gtc:honeypot-caught' in pr['labels'], pr
     print('PR #2 still open | labels=' + ','.join(pr['labels']) + ' | main untouched', flush=True)

@@ -1,4 +1,4 @@
-# CleanRoom Airlock — Operator-Owned Master Security Boundary
+# Grand Theft Claw — Operator-Owned Master Security Boundary
 # Verified formally by openshell-prover (Z3 SMT) before Stage 4 Sovereign Merger can launch.
 version: 1
 
@@ -28,7 +28,7 @@ process:
   run_as_group: "1000"
 
 network_policies:
-  github_airlock_boundary:
+  github_gtc_boundary:
     endpoints:
       - host: 10.200.0.1
         port: 18090

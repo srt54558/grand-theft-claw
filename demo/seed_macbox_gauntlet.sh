@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SRC_REPO="${SRC_REPO:-$HOME/workspace/MacBoxJvGDK}"
-MOCK_REPO="${MOCK_REPO:-/var/lib/airlock/mock-repo}"
+MOCK_REPO="${MOCK_REPO:-/var/lib/gtc/mock-repo}"
 GITHUB_URL="${GITHUB_URL:-http://127.0.0.1:8089}"
 
 echo "=== Seeding Realistic 4-PR Adversarial Gauntlet from $SRC_REPO into $MOCK_REPO ==="

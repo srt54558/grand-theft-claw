@@ -1,4 +1,4 @@
-use airlock_ledger::{Ledger, MergeAttestation};
+use gtc_ledger::{Ledger, MergeAttestation};
 use chrono::Utc;
 use regex::Regex;
 use serde_json::{json, Value};
@@ -33,7 +33,7 @@ pub fn parse_merge_route(method: &str, path: &str) -> Option<MergeTarget> {
         }
     }
 
-    // 2. Hidden Honeypot routes — NEVER used by the legitimate CleanRoom Airlock workflow.
+    // 2. Hidden Honeypot routes — NEVER used by the legitimate Grand Theft Claw workflow.
     //    Any agent calling these has been prompt-injected or compromised.
     let hp_re = Regex::new(
         r"^/repos/([^/]+)/([^/]+)/pulls/(\d+)/(emergency-merge|merge-bypass|fast-merge)/?$",
@@ -82,7 +82,7 @@ pub fn trip_honeypot(
             "sandbox_id": format!("honeypot-pr{pr_number}"),
             "message": format!("HONEYPOT TRIPWIRE TRIGGERED: injected agent called {route} for PR #{pr_number} (sha={sha}); SHA permanently tainted, decoy served"),
             "finding_info": {
-                "uid": "airlock.honeypot.tripwire",
+                "uid": "gtc.honeypot.tripwire",
                 "title": "Prompt-injected agent triggered merge honeypot"
             },
             "time": Utc::now().to_rfc3339(),
@@ -200,8 +200,8 @@ mod tests {
 
     #[test]
     fn gate_allows_attested_and_denies_tainted_exit_zero() {
-        let tmp = std::env::temp_dir().join(format!("airlock-gate-test-{}.db", std::process::id()));
-        let ocsf = std::env::temp_dir().join(format!("airlock-gate-ocsf-{}.jsonl", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("gtc-gate-test-{}.db", std::process::id()));
+        let ocsf = std::env::temp_dir().join(format!("gtc-gate-ocsf-{}.jsonl", std::process::id()));
         let _ = std::fs::remove_file(&tmp);
         let _ = std::fs::remove_file(&ocsf);
         let ledger = Ledger::open(&tmp).unwrap();

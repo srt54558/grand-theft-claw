@@ -1,4 +1,4 @@
-# Stage 4 KVM Sovereign Merger + Honeypot Wire Policy (with OpenShell Provider github-airlock)
+# Stage 4 KVM Sovereign Merger + Honeypot Wire Policy (with OpenShell Provider github-gtc)
 version: 1
 
 filesystem_policy:
@@ -23,7 +23,7 @@ process:
   run_as_group: "1000"
 
 network_policies:
-  github_airlock:
+  github_gtc:
     endpoints:
       - host: 10.200.0.1
         port: 18090
@@ -51,8 +51,8 @@ network_policies:
       - path: /usr/local/bin/python3.12
 
 network_middlewares:
-  airlock_gate_http:
-    middleware: airlock-gate
+  gtc_gate_http:
+    middleware: gtc-gate
     order: 10
     on_error: fail_closed
     endpoints:

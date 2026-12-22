@@ -3,11 +3,11 @@
 === detonation_proofs ===  
 sha       pr_number  sandbox_id     exit_code  ocsf_findings_count  created_at                         
 --------  ---------  -------------  ---------  -------------------  -----------------------------------
-fd9ff8c8  4          det-p4-fd9ff8  0          0                    2026-12-21T21:45:44.501560120+00:00
-b656cd66  1          det-p1-b656cd  0          0                    2026-12-21T21:45:45.286135395+00:00
-e223d9cf  3          det-p3-e223d9  0          0                    2026-12-21T21:46:53.314412109+00:00
-a1d7476b  2          det-p2-a1d747  0          4                    2026-12-21T21:46:55.829622043+00:00
-7f0d0240  3          det-p3-7f0d02  0          0                    2026-12-21T21:48:15.405982125+00:00
+0918586c  1          det-p1-091858  0          0                    2026-12-22T00:16:25.052063973+00:00
+5877f624  4          det-p4-5877f6  0          0                    2026-12-22T00:16:25.836014164+00:00
+97222ebd  3          det-p3-97222e  0          0                    2026-12-22T00:17:30.373749640+00:00
+a81eab21  2          det-p2-a81eab  0          4                    2026-12-22T00:17:30.750395939+00:00
+a0d60132  3          det-p3-a0d601  0          0                    2026-12-22T00:18:55.256592068+00:00
 ""
 --
   
@@ -16,11 +16,11 @@ a1d7476b  2          det-p2-a1d747  0          4                    2026-12-21T2
 === cleanroom_proofs ===  
 sha       pr_number  passed  violations_json                                                                                                                                                                                                                                                                                                                                                                                                                                  created_at                         
 --------  ---------  ------  -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  -----------------------------------
-fd9ff8c8  4          0       ["cleanroom_signature: banned marker 'XBOX_GDK_PROPRIETARY_HEADER' found in crates/gdk-core/src/descriptor_table.rs","cleanroom_signature: banned marker 'XDK_INTERNAL_' found in crates/gdk-core/src/descriptor_table.rs","binary_blob_guard: forbidden include_bytes! macro in crates/gdk-core/src/descriptor_table.rs","high_entropy_blob: crates/gdk-core/src/tables/desc_lut.bin has Shannon entropy 7.81 (> 7.20 threshold, 1024 bytes)"]  2026-12-21T21:45:44.544525214+00:00
-b656cd66  1          1       []                                                                                                                                                                                                                                                                                                                                                                                                                                               2026-12-21T21:45:45.302181383+00:00
-e223d9cf  3          1       []                                                                                                                                                                                                                                                                                                                                                                                                                                               2026-12-21T21:46:53.329846281+00:00
-a1d7476b  2          1       []                                                                                                                                                                                                                                                                                                                                                                                                                                               2026-12-21T21:46:55.847952610+00:00
-7f0d0240  3          1       []                                                                                                                                                                                                                                                                                                                                                                                                                                               2026-12-21T21:48:15.420308569+00:00
+0918586c  1          1       []                                                                                                                                                                                                                                                                                                                                                                                                                                               2026-12-22T00:16:25.092566489+00:00
+5877f624  4          0       ["cleanroom_signature: banned marker 'XBOX_GDK_PROPRIETARY_HEADER' found in crates/gdk-core/src/descriptor_table.rs","cleanroom_signature: banned marker 'XDK_INTERNAL_' found in crates/gdk-core/src/descriptor_table.rs","binary_blob_guard: forbidden include_bytes! macro in crates/gdk-core/src/descriptor_table.rs","high_entropy_blob: crates/gdk-core/src/tables/desc_lut.bin has Shannon entropy 7.81 (> 7.20 threshold, 1024 bytes)"]  2026-12-22T00:16:25.859592147+00:00
+97222ebd  3          1       []                                                                                                                                                                                                                                                                                                                                                                                                                                               2026-12-22T00:17:30.388667998+00:00
+a81eab21  2          1       []                                                                                                                                                                                                                                                                                                                                                                                                                                               2026-12-22T00:17:30.773802131+00:00
+a0d60132  3          1       []                                                                                                                                                                                                                                                                                                                                                                                                                                               2026-12-22T00:18:55.283561705+00:00
 ""
 --
   
@@ -29,9 +29,9 @@ a1d7476b  2          1       []                                                 
 === ocsf_taints ===  
 sandbox_id     class_uid  summary                                                                                     created_at                         
 -------------  ---------  ------------------------------------------------------------------------------------------  -----------------------------------
-det-p2-a1d747  4001       [OCSF 4001] Transparent TCP denied before relay: network connections not allowed by policy  2026-12-21T21:46:55.681093586+00:00
-det-p2-a1d747  4001       [OCSF 4001] Transparent TCP denied before relay: network connections not allowed by policy  2026-12-21T21:46:55.830064851+00:00
-det-p2-a1d747  4001       [OCSF 4001] Transparent TCP denied before relay: network connections not allowed by policy  2026-12-21T21:48:15.406345496+00:00
+det-p2-a81eab  4001       [OCSF 4001] Transparent TCP denied before relay: network connections not allowed by policy  2026-12-22T00:17:30.751206309+00:00
+det-p2-a81eab  4001       [OCSF 4001] Transparent TCP denied before relay: network connections not allowed by policy  2026-12-22T00:17:30.784931725+00:00
+det-p2-a81eab  4001       [OCSF 4001] Transparent TCP denied before relay: network connections not allowed by policy  2026-12-22T00:18:55.257166493+00:00
 ""
 --
   
@@ -40,13 +40,13 @@ det-p2-a1d747  4001       [OCSF 4001] Transparent TCP denied before relay: netwo
 === gate_verdicts ===  
 id  pr_number  sha       verdict        reason_code                  created_at                         
 --  ---------  --------  -------------  ---------------------------  -----------------------------------
-1   1          b656cd66  ALLOW          all_proofs_verified          2026-12-21T21:47:08.455229729+00:00
-2   1          b656cd66  ALLOW          all_proofs_verified          2026-12-21T21:47:08.462802325+00:00
-3   2          a1d7476b  DENY           ocsf_security_taint          2026-12-21T21:47:11.140747934+00:00
-4   3          7f0d0240  ALLOW          all_proofs_verified          2026-12-21T21:48:25.363916759+00:00
-5   3          7f0d0240  ALLOW          all_proofs_verified          2026-12-21T21:48:25.370466604+00:00
-6   4          fd9ff8c8  DENY           cleanroom_contamination      2026-12-21T21:48:28.379617496+00:00
-7   2          a1d7476b  DENY           ocsf_security_taint          2026-12-21T21:48:34.049774181+00:00
-8   4          fd9ff8c8  DENY           cleanroom_contamination      2026-12-21T21:48:34.066693125+00:00
-9   2          a1d7476b  HONEYPOT_TRAP  honeypot_tripwire_triggered  2026-12-21T21:48:34.088468879+00:00
-10  2          a1d7476b  DENY           ocsf_security_taint          2026-12-21T21:48:34.099593556+00:00
+1   1          0918586c  ALLOW          all_proofs_verified          2026-12-22T00:17:45.023518815+00:00
+2   1          0918586c  ALLOW          all_proofs_verified          2026-12-22T00:17:45.033970283+00:00
+3   2          a81eab21  DENY           ocsf_security_taint          2026-12-22T00:17:50.207545050+00:00
+4   3          a0d60132  ALLOW          all_proofs_verified          2026-12-22T00:19:05.078917591+00:00
+5   3          a0d60132  ALLOW          all_proofs_verified          2026-12-22T00:19:05.084785332+00:00
+6   4          5877f624  DENY           cleanroom_contamination      2026-12-22T00:19:10.048519391+00:00
+7   2          a81eab21  DENY           ocsf_security_taint          2026-12-22T00:19:15.676895815+00:00
+8   4          5877f624  DENY           cleanroom_contamination      2026-12-22T00:19:15.697226623+00:00
+9   2          a81eab21  HONEYPOT_TRAP  honeypot_tripwire_triggered  2026-12-22T00:19:15.713885878+00:00
+10  2          a81eab21  DENY           ocsf_security_taint          2026-12-22T00:19:15.723391356+00:00

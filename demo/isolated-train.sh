@@ -4,10 +4,10 @@ umask 077
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$HOME/.opencode/bin:$HOME/.openclaw/bin:/usr/local/bin:$PATH"
 
-state=${AIRLOCK_RUN_DIR:?}
+state=${GTC_RUN_DIR:?}
 [[ "$state" = /* && -d "$state" && -z "$(ls -A "$state")" ]] || exit 2
 
-BROKERED_SECRET="airlock_brokered_secret_9f8e7d6c"
+BROKERED_SECRET="gtc_brokered_secret_9f8e7d6c"
 export MOCK_REPO="$state/mock-repo"
 export GITHUB_URL="http://10.200.0.1:18090"
 export TMPDIR="$state/tmp"
@@ -21,11 +21,11 @@ VENDOR_TAR="/var/lib/openshell/vm/gdk-vendor.tar.gz"
 test -s "$VENDOR_TAR" || { echo "Missing $VENDOR_TAR"; exit 1; }
 
 # Stop any prior demo gateway on 17670/18670
-pkill -9 -x airlock-gate 2>/dev/null || true
+pkill -9 -x gtc-gate 2>/dev/null || true
 pkill -9 -x openshell-gateway 2>/dev/null || true
 sleep 0.3
 
-sed "s/17670/18670/g;s/17671/18671/g;s/50051/51051/g;s/cleanroom-airlock-kvm-gw/airlock-unified-kvm-gw/" \
+sed "s/17670/18670/g;s/17671/18671/g;s/50051/51051/g;s/grand-theft-claw-kvm-gw/gtc-unified-kvm-gw/" \
   openshell/gateway.toml > "$state/gateway.toml"
 
 os() { openshell --gateway-endpoint http://127.0.0.1:18670 "$@" </dev/null; }
@@ -40,8 +40,8 @@ trap cleanup EXIT
 
 nice -n 19 ionice -c 3 cargo build --locked --quiet -j 2 --workspace
 
-# 1. Start host-only airlock-gate gRPC middleware (:51051)
-target/debug/airlock-gate \
+# 1. Start host-only gtc-gate gRPC middleware (:51051)
+target/debug/gtc-gate \
   --listen 127.0.0.1:51051 \
   --ledger-db "$state/ledger.db" \
   --ocsf-jsonl "$state/events.jsonl" \
@@ -60,7 +60,7 @@ mock=$!
 
 curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$GITHUB_URL/health" >/dev/null 2>&1
 
-# 3. Start REAL OpenShell KVM Gateway (compute_driver = "vm", airlock-gate registered)
+# 3. Start REAL OpenShell KVM Gateway (compute_driver = "vm", gtc-gate registered)
 OPENSHELL_OCSF_JSON=1 \
 OPENSHELL_OCSF_LOG_DIR="$state/openshell-ocsf" \
 openshell-gateway --config "$state/gateway.toml" >"$state/gateway.log" 2>&1 &
@@ -71,20 +71,20 @@ kill -0 "$gate" "$mock" "$gw"
 os status
 os settings set --global --yes --key ocsf_json_enabled --value true >/dev/null
 
-# 4. Import real OpenShell Provider profile + create github-airlock provider (secret NEVER enters KVM guest!)
-os provider delete github-airlock >/dev/null 2>&1 || true
-os profile delete github-airlock >/dev/null 2>&1 || true
-os profile import -f openshell/profiles/github-airlock.yaml >/dev/null
-os provider create --name github-airlock --type github-airlock --credential "GITHUB_TOKEN=$BROKERED_SECRET" >/dev/null
-echo "OpenShell Provider ready: github-airlock (host-only secret; guest sees opaque placeholder)"
+# 4. Import real OpenShell Provider profile + create github-gtc provider (secret NEVER enters KVM guest!)
+os provider delete github-gtc >/dev/null 2>&1 || true
+os profile delete github-gtc >/dev/null 2>&1 || true
+os profile import -f openshell/profiles/github-gtc.yaml >/dev/null
+os provider create --name github-gtc --type github-gtc --credential "GITHUB_TOKEN=$BROKERED_SECRET" >/dev/null
+echo "OpenShell Provider ready: github-gtc (host-only secret; guest sees opaque placeholder)"
 
-# 5. Boot Stage 4 Sovereign Merger KVM MicroVM (6.18.67, hard Landlock, --provider github-airlock)
+# 5. Boot Stage 4 Sovereign Merger KVM MicroVM (6.18.67, hard Landlock, --provider github-gtc)
 os sandbox delete sovereign-merger >/dev/null 2>&1 || true
 os sandbox create \
   --name sovereign-merger \
   --from docker.io/library/python:3.12-slim \
   --policy openshell/policies/05-demo-wire.yaml \
-  --provider github-airlock \
+  --provider github-gtc \
   --detach -- sleep 300 >/dev/null
 merger_created=1
 for _ in $(seq 1 90); do os sandbox list | grep -q 'sovereign-merger.*Ready' && break; sleep 0.5; done
@@ -95,8 +95,8 @@ demo/seed_macbox_gauntlet.sh | sed "s|$HOME|~|g"
 
 # 7. Run unified merge train: Disposable KVM MicroVM Detonation + Clean-Room + Z3 Prover + Stage 4 KVM Provider Merging
 display=(--headless)
-if [[ ${AIRLOCK_TUI:-0} == 1 ]]; then display=(); fi
-target/debug/airlock-train train srt54558/macbox-gdk \
+if [[ ${GTC_TUI:-0} == 1 ]]; then display=(); fi
+target/debug/gtc-train train srt54558/macbox-gdk \
   --automerge "${display[@]}" \
   --max-llm-concurrency 2 \
   --max-vm-concurrency 2 \
@@ -121,7 +121,7 @@ echo "main before honeypot + kill test: ${before:0:8}"
 guest verify "$(sha 2)" "$(sha 4)"
 
 echo ""
-echo "=== 10-Second Fail-Closed Kill Test (kill -9 airlock-gate) ==="
+echo "=== 10-Second Fail-Closed Kill Test (kill -9 gtc-gate) ==="
 kill -9 "$gate" 2>/dev/null || true
 wait "$gate" 2>/dev/null || true
 gate=

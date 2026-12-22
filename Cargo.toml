@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/airlock-ledger",
-    "crates/airlock-cleanroom",
-    "crates/airlock-gate",
+    "crates/gtc-ledger",
+    "crates/gtc-cleanroom",
+    "crates/gtc-gate",
     "crates/mock-github",
-    "crates/airlock-train",
+    "crates/gtc-train",
 ]
 
 [workspace.package]

@@ -1,10 +1,10 @@
 [package]
-name = "airlock-gate"
+name = "gtc-gate"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-airlock-ledger = { path = "../airlock-ledger" }
+gtc-ledger = { path = "../gtc-ledger" }
 anyhow.workspace = true
 chrono.workspace = true
 clap.workspace = true

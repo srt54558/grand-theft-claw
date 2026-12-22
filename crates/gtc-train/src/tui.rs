@@ -1,4 +1,4 @@
-use airlock_ledger::Ledger;
+use gtc_ledger::Ledger;
 use anyhow::Result;
 use crossterm::event::{self, Event, KeyCode};
 use crossterm::terminal::{
@@ -66,7 +66,7 @@ pub fn run_tui_loop(
     let backend = CrosstermBackend::new(stdout());
     let mut terminal = Terminal::new(backend)?;
     terminal.clear()?;
-    let auto_exit_secs: Option<u64> = std::env::var("AIRLOCK_TUI_AUTO_EXIT").ok().and_then(|v| v.parse().ok());
+    let auto_exit_secs: Option<u64> = std::env::var("GTC_TUI_AUTO_EXIT").ok().and_then(|v| v.parse().ok());
     let mut done_since: Option<Instant> = None;
 
     loop {
@@ -132,9 +132,9 @@ pub fn run_tui_loop(
                 .split(area);
 
             let header_text = if snapshot.finished {
-                format!(" CleanRoom Airlock ({}) — DONE [press 'q' to exit] ", snapshot.repo)
+                format!(" Grand Theft Claw ({}) — DONE [press 'q' to exit] ", snapshot.repo)
             } else {
-                format!(" CleanRoom Airlock ({}) — RUNNING [press 'q' to quit] ", snapshot.repo)
+                format!(" Grand Theft Claw ({}) — RUNNING [press 'q' to quit] ", snapshot.repo)
             };
             let header = Paragraph::new(fit_single_line(
                 &header_text,
@@ -250,7 +250,7 @@ pub fn run_tui_loop(
             );
             f.render_widget(ocsf_list, bottom[0]);
 
-            // Pane 3: airlock-gate Wire Verdict Stream
+            // Pane 3: gtc-gate Wire Verdict Stream
             let gate_max = bottom[1].width.saturating_sub(2) as usize;
             let gate_items: Vec<ListItem> = snapshot
                 .gate_lines
@@ -271,7 +271,7 @@ pub fn run_tui_loop(
                 .collect();
             let gate_list = List::new(gate_items).block(
                 Block::default()
-                    .title(" Pane 3: airlock-gate Verdicts (:50051) ")
+                    .title(" Pane 3: gtc-gate Verdicts (:50051) ")
                     .borders(Borders::ALL),
             );
             f.render_widget(gate_list, bottom[1]);

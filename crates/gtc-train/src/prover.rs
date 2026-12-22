@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-use airlock_ledger::Ledger;
+use gtc_ledger::Ledger;
 use anyhow::{Context, Result};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -16,7 +16,7 @@ pub struct ProverOutcome {
 
 /// Dynamically template `04-sovereign-merger.yaml` for `pr_number`, lint it with
 /// `openshell policy lint`, formally prove it against `openshell/master-boundary.yaml`
-/// using the Z3-backed `openshell-prover check`, and record the proof in `airlock-ledger`.
+/// using the Z3-backed `openshell-prover check`, and record the proof in `gtc-ledger`.
 pub fn prove_sovereign_policy(
     openshell_dir: &Path,
     pr_number: i64,
@@ -38,8 +38,8 @@ pub fn prove_sovereign_policy(
     hasher.update(runtime_yaml.as_bytes());
     let policy_hash = hex::encode(hasher.finalize());
 
-    let tmp_runtime = std::env::temp_dir().join(format!("airlock-pr{pr_number}-runtime.yaml"));
-    let tmp_prover = std::env::temp_dir().join(format!("airlock-pr{pr_number}-prover.yaml"));
+    let tmp_runtime = std::env::temp_dir().join(format!("gtc-pr{pr_number}-runtime.yaml"));
+    let tmp_prover = std::env::temp_dir().join(format!("gtc-pr{pr_number}-prover.yaml"));
     std::fs::write(&tmp_runtime, &runtime_yaml)?;
 
     // 1. Validate full runtime policy (including network_middlewares + credential_binding) with openshell policy lint

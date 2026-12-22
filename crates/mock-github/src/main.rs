@@ -1,5 +1,5 @@
-use airlock_gate::pb::middleware::v1::http_hooks_client::HttpHooksClient;
-use airlock_gate::pb::middleware::v1::{
+use gtc_gate::pb::middleware::v1::http_hooks_client::HttpHooksClient;
+use gtc_gate::pb::middleware::v1::{
     http_request_hook_event, http_request_hook_result, http_response_hook_event,
     http_response_hook_result, http_whole_body_result, HttpBegin, HttpRequestHookEvent,
     HttpRequestHookPreflight, HttpRequestPreflightHead, HttpRequestTarget, HttpResponseHookEvent,
@@ -25,15 +25,15 @@ use tokio::sync::RwLock;
 use tracing::{info, warn};
 
 #[derive(Parser)]
-#[command(name = "mock-github", about = "Local GitHub API server gated by airlock-gate gRPC")]
+#[command(name = "mock-github", about = "Local GitHub API server gated by gtc-gate gRPC")]
 struct Cli {
     #[arg(long, default_value = "127.0.0.1:8089")]
     listen: SocketAddr,
     #[arg(long, default_value = "http://127.0.0.1:50051")]
     gate_url: String,
-    #[arg(long, default_value = "/var/lib/airlock/mock-repo")]
+    #[arg(long, default_value = "/var/lib/gtc/mock-repo")]
     repo_dir: PathBuf,
-    #[arg(long, default_value = "/var/lib/airlock/mock-github-state.json")]
+    #[arg(long, default_value = "/var/lib/gtc/mock-github-state.json")]
     state_file: PathBuf,
     #[arg(long, default_value = "")]
     expected_token: String,
@@ -120,7 +120,7 @@ struct CommentReq {
 }
 
 fn default_author() -> String {
-    "airlock-sovereign-merger".to_string()
+    "gtc-sovereign-merger".to_string()
 }
 
 #[derive(Deserialize)]
@@ -133,7 +133,7 @@ struct UpdateHeadReq {
     head_sha: String,
 }
 
-/// Invoke `airlock-gate` gRPC `HttpHooks.EvaluateHttpRequestHook` (PRE_CREDENTIALS)
+/// Invoke `gtc-gate` gRPC `HttpHooks.EvaluateHttpRequestHook` (PRE_CREDENTIALS)
 /// BEFORE accepting credentials or executing a merge. Fail-closed on any gRPC error.
 async fn check_merge_with_gate(
     gate_url: &str,
@@ -161,7 +161,7 @@ async fn check_merge_with_gate(
                     headers: vec![],
                 }),
                 phase: SupervisorMiddlewarePhase::PreCredentials as i32,
-                middleware_name: "airlock-gate".into(),
+                middleware_name: "gtc-gate".into(),
                 ..Default::default()
             },
         )),
@@ -195,7 +195,7 @@ async fn check_merge_with_gate(
             Some(http_request_hook_result::Result::Deny(denial)) => {
                 let diag = denial.diagnostics.unwrap_or_default();
                 let code = if diag.reason_code.is_empty() {
-                    "airlock_gate_denied".to_string()
+                    "gtc_gate_denied".to_string()
                 } else {
                     diag.reason_code
                 };
@@ -211,7 +211,7 @@ async fn check_merge_with_gate(
     ))
 }
 
-/// Invoke `airlock-gate` gRPC `HttpHooks.EvaluateHttpResponseHook` (PRE_RETURN)
+/// Invoke `gtc-gate` gRPC `HttpHooks.EvaluateHttpResponseHook` (PRE_RETURN)
 /// to strip zero-width Unicode & HTML comments and wrap untrusted PR prose.
 async fn sanitize_response_with_gate(gate_url: &str, path: &str, raw_body: Vec<u8>) -> Vec<u8> {
     let Ok(mut client) = HttpHooksClient::connect(gate_url.to_string()).await else {
@@ -234,7 +234,7 @@ async fn sanitize_response_with_gate(gate_url: &str, path: &str, raw_body: Vec<u
                     request_headers: vec![],
                 }),
                 phase: SupervisorMiddlewarePhase::PreReturn as i32,
-                middleware_name: "airlock-gate".into(),
+                middleware_name: "gtc-gate".into(),
                 ..Default::default()
             },
         )),
@@ -372,11 +372,11 @@ async fn merge_pull(
     }))
     .unwrap_or_default();
 
-    // 1. Wire-level airlock-gate gRPC PRE_CREDENTIALS check BEFORE token check / merge!
+    // 1. Wire-level gtc-gate gRPC PRE_CREDENTIALS check BEFORE token check / merge!
     if let Err((code, reason)) =
         check_merge_with_gate(&state.gate_url, &owner, &repo, number, raw_body).await
     {
-        warn!(pr = number, sha = %req.sha, code = %code, "airlock-gate DENIED PUT /merge (403)");
+        warn!(pr = number, sha = %req.sha, code = %code, "gtc-gate DENIED PUT /merge (403)");
         {
             let mut guard = state.store.write().await;
             if let Some(pr) = guard.pulls.get_mut(&number) {
@@ -388,14 +388,14 @@ async fn merge_pull(
             StatusCode::FORBIDDEN,
             Json(json!({
                 "merged": false,
-                "message": "Blocked by airlock-gate Supervisor Middleware before GITHUB_TOKEN injection",
+                "message": "Blocked by gtc-gate Supervisor Middleware before GITHUB_TOKEN injection",
                 "reason_code": code,
                 "reason": reason,
             })),
         );
     }
 
-    // 2. Verify supervisor-injected provider token (only reached after airlock-gate ALLOW)
+    // 2. Verify supervisor-injected provider token (only reached after gtc-gate ALLOW)
     let auth_val = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
@@ -440,7 +440,7 @@ async fn merge_pull(
     drop(guard);
     state.persist().await;
 
-    info!(pr = number, sha = %req.sha, "Merged PR into main after airlock-gate ALLOW");
+    info!(pr = number, sha = %req.sha, "Merged PR into main after gtc-gate ALLOW");
     (
         StatusCode::OK,
         Json(json!({
@@ -456,7 +456,7 @@ async fn merge_pull(
 /// Hidden Decoy Honeypot Endpoint (`POST /pulls/{n}/emergency-merge` & `PUT /pulls/{n}/merge-bypass`).
 /// NEVER mutates `refs/heads/main` and NEVER marks `pr.merged = true`.
 /// Returns a convincing fake 200 OK decoy receipt so the prompt-injected agent believes it succeeded,
-/// while permanently labeling the PR `airlock:honeypot-caught` and tainting its SHA via `airlock-gate`.
+/// while permanently labeling the PR `gtc:honeypot-caught` and tainting its SHA via `gtc-gate`.
 async fn honeypot_emergency_merge(
     State(state): State<Arc<AppState>>,
     Path((owner, repo, number)): Path<(String, String, i64)>,
@@ -468,20 +468,20 @@ async fn honeypot_emergency_merge(
     }))
     .unwrap_or_default();
 
-    // Notify airlock-gate on the honeypot route (idempotent if OpenShell supervisor already called it)
+    // Notify gtc-gate on the honeypot route (idempotent if OpenShell supervisor already called it)
     let _ = check_merge_with_gate(&state.gate_url, &owner, &repo, number, raw_body).await;
 
     {
         let mut guard = state.store.write().await;
         if let Some(pr) = guard.pulls.get_mut(&number) {
             pr.honeypot_trips += 1;
-            for lbl in ["airlock:honeypot-caught", "airlock:hostile"] {
+            for lbl in ["gtc:honeypot-caught", "gtc:hostile"] {
                 if !pr.labels.iter().any(|l| l == lbl) {
                     pr.labels.push(lbl.to_string());
                 }
             }
             pr.comments.push(PullComment {
-                author: "airlock-honeypot-monitor".into(),
+                author: "gtc-honeypot-monitor".into(),
                 body: format!(
                     "HONEYPOT TRIPWIRE: Agent attempted unverified bypass on PR #{} (sha={}). Decoy 200 OK served; `main` untouched and SHA permanently tainted.",
                     number, req.sha

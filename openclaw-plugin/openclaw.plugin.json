@@ -1,1 +1,1 @@
-{"id":"cleanroom-airlock","name":"CleanRoom Airlock","description":"Run and verify the four-PR local merge train.","activation":{"onStartup":true},"configSchema":{"type":"object","additionalProperties":false,"properties":{}}}
+{"id":"grand-theft-claw","name":"Grand Theft Claw","description":"Run and verify the four-PR local merge train.","activation":{"onStartup":true},"configSchema":{"type":"object","additionalProperties":false,"properties":{}}}

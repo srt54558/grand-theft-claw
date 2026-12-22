@@ -25,73 +25,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "airlock-cleanroom"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "regex",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "airlock-gate"
-version = "0.1.0"
-dependencies = [
- "airlock-ledger",
- "anyhow",
- "chrono",
- "clap",
- "prost",
- "prost-types",
- "regex",
- "serde",
- "serde_json",
- "tokio",
- "tokio-stream",
- "tonic",
- "tonic-build",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "airlock-ledger"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "rusqlite",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "airlock-train"
-version = "0.1.0"
-dependencies = [
- "airlock-cleanroom",
- "airlock-ledger",
- "anyhow",
- "chrono",
- "clap",
- "crossterm",
- "hex",
- "ratatui",
- "regex",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -687,6 +620,73 @@ dependencies = [
 ]
 
 [[package]]
+name = "gtc-cleanroom"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "gtc-gate"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "gtc-ledger",
+ "prost",
+ "prost-types",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-build",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "gtc-ledger"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "gtc-train"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "crossterm",
+ "gtc-cleanroom",
+ "gtc-ledger",
+ "hex",
+ "ratatui",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "h2"
 version = "0.4.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1216,11 +1216,11 @@ dependencies = [
 name = "mock-github"
 version = "0.1.0"
 dependencies = [
- "airlock-gate",
  "anyhow",
  "axum",
  "chrono",
  "clap",
+ "gtc-gate",
  "serde",
  "serde_json",
  "tokio",

@@ -1,5 +1,5 @@
-id: github-airlock
-display_name: CleanRoom Airlock GitHub Provider
+id: github-gtc
+display_name: Grand Theft Claw GitHub Provider
 credentials:
   - name: api_token
     env_vars: [GITHUB_TOKEN]
