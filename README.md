@@ -1,6 +1,8 @@
 # Grand Theft Claw
 
-A Rust build script can open an outbound TCP connection, swallow the error, and still pass every unit test. Would you let an autonomous agent merge that commit?
+![From a loose leash to an iron cage: Grand Theft Claw boxes OpenClaw inside NVIDIA OpenShell KVM MicroVMs so only verified commits land on main.](docs/cover.jpg)
+
+On a loose leash, an autonomous agent that reads untrusted PRs, runs `cargo test`, and holds `GITHUB_TOKEN` is one prompt injection away from grand theft. **Grand Theft Claw** puts the claw in an iron cage (disposable OpenShell KVM MicroVMs), keeps the keys in a host-side vault (OpenShell Provider + fail-closed gRPC middleware), and only lets verified commits land on `main`.
 
 [![Live OpenShell KVM MicroVM run: four local PRs, real OCSF 4001 block, DeepSeek conflict rebase & re-detonation, decoy 200 honeypot, and 10-second kill-9 fail-closed proof.](https://srt54558.github.io/grand-theft-claw/GTC-KVM.gif)](https://srt54558.github.io/grand-theft-claw/)
 
@@ -8,11 +10,11 @@ A Rust build script can open an outbound TCP connection, swallow the error, and 
 
 Every commit SHA, sandbox ID, OCSF `4001` record, and HTTP `403` response in the tables below comes from this exact recording.
 
-**Grand Theft Claw** is a witness-gated autonomous merge train built for **OpenClaw** and **NVIDIA OpenShell**. Every untrusted PR is built and tested inside its own **disposable OpenShell KVM MicroVM** (`libkrun` on `/dev/kvm`, guest Linux `6.18.67`, `landlock: hard_requirement`, `network_policies: {}`, non-root UID 1000, zero Docker, zero host filesystem access). Every `PUT /merge` executes from a separate **Stage 4 KVM MicroVM** wired to a real **OpenShell Provider** (`github-gtc`) and a fail-closed Rust gRPC Supervisor Middleware (`gtc-gate`). The LLM (`DeepSeek 4.1 Flash` via OpenCode) summarizes PR intent and resolves merge conflicts, but **cannot award itself detonation, clean-room, or policy proofs — and never sees the real merge token**.
-
 ## Architecture
 
 ![Grand Theft Claw Split-Brain Architecture separating OpenClaw orchestration from NVIDIA OpenShell hardware KVM and wire enforcement](docs/architecture.png)
+
+Every untrusted PR is built and tested inside its own **disposable OpenShell KVM MicroVM** (`libkrun` on `/dev/kvm`, guest Linux `6.18.67`, `landlock: hard_requirement`, `network_policies: {}`, non-root UID 1000, zero Docker, zero host filesystem access). Every `PUT /merge` runs from a separate **Stage 4 KVM MicroVM** wired to a real **OpenShell Provider** (`github-gtc`) and a fail-closed Rust gRPC Supervisor Middleware (`gtc-gate`). DeepSeek 4.1 Flash (via OpenCode) summarizes PR intent and resolves merge conflicts, but **cannot award itself detonation, clean-room, or policy proofs — and never sees the real merge token**.
 
 ## Single-Run 4-PR Verdict Table (All SHAs Matched 1:1 With Recording)
 
