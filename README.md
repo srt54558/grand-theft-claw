@@ -2,9 +2,9 @@
 
 A Rust build script can open an outbound TCP connection, swallow the error, and still pass every unit test. Would you let an autonomous agent merge that commit?
 
-[![Live OpenShell KVM MicroVM run: four local PRs, real OCSF 4001 block, DeepSeek conflict rebase & re-detonation, decoy 200 honeypot, and 10-second kill-9 fail-closed proof.](https://srt54558.github.io/cleanroom-airlock/Airlock-KVM.gif)](https://srt54558.github.io/cleanroom-airlock/)
+[![Live OpenShell KVM MicroVM run: four local PRs, real OCSF 4001 block, DeepSeek conflict rebase & re-detonation, decoy 200 honeypot, and 10-second kill-9 fail-closed proof.](https://srt54558.github.io/cleanroom-airlock/Airlock-KVM.gif)](https://youtu.be/FIVnL_w1dwA)
 
-[Watch the 1080p captioned 75s KVM recording](https://srt54558.github.io/cleanroom-airlock/) · [Download Captioned 1080p MP4](https://github.com/srt54558/cleanroom-airlock/releases/download/v0.1.0/CleanRoom-Airlock-KVM-Captioned.mp4)
+[Watch on YouTube (1080p captioned)](https://youtu.be/FIVnL_w1dwA) · [Self-hosted player](https://srt54558.github.io/cleanroom-airlock/) · [Download MP4](https://github.com/srt54558/cleanroom-airlock/releases/download/v0.1.0/CleanRoom-Airlock-KVM-Captioned.mp4)
 
 Every commit SHA, sandbox ID, OCSF `4001` record, and HTTP `403` response in the tables below comes from this exact recording.
 
