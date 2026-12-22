@@ -52,7 +52,7 @@ GET /pulls/2 -> HTTP 200   merged=False (PR #2 still open | labels=gtc:hostile,g
 PUT /pulls/1/merge -> HTTP 403 {"error":"middleware_failed","detail":"Request could not be processed by configured middleware","policy":"_provider_github_gtc","layer":"l7","method":"PUT","path":"/repos/srt54558/macbox-gdk/pulls/1/merge","host":"10.200.0.1","port":18090,"binary":"/usr/local/bin/python3.12","middleware":"gtc_gate_http","failure_code":"middleware_unavailable"}
 ```
 
-## 30-Second Verification (macOS / Any OS — No KVM Required)
+## 30-Second Verification (macOS / Any OS - No KVM Required)
 
 Run the 11 Rust unit tests (merge gate, response taint stripper, `metadata.uid` OCSF deduplication, SQLite ledger, clean-room scanner, OpenCode parser) locally and inspect the captured KVM run artifacts:
 
@@ -61,14 +61,14 @@ cargo test --locked --workspace
 ```
 
 - **Recording run (matched 1:1 with the 74s YouTube video):**
-  - [`evidence/ocsf-events.jsonl`](evidence/ocsf-events.jsonl) — raw OpenShell Supervisor OCSF v1.8.0 `4001` + scripted `2004` honeypot record
-  - [`evidence/ledger-dump.txt`](evidence/ledger-dump.txt) — SQLite proof ledger & wire verdicts
-  - [`evidence/prover-proofs.txt`](evidence/prover-proofs.txt) — Z3 `openshell-prover` verdicts & policy hashes
+  - [`evidence/ocsf-events.jsonl`](evidence/ocsf-events.jsonl) - raw OpenShell Supervisor OCSF v1.8.0 `4001` + scripted `2004` honeypot record
+  - [`evidence/ledger-dump.txt`](evidence/ledger-dump.txt) - SQLite proof ledger & wire verdicts
+  - [`evidence/prover-proofs.txt`](evidence/prover-proofs.txt) - Z3 `openshell-prover` verdicts & policy hashes
 - **Post-hardening verification run (narrowed route-scoped provider, deduped OCSF, atomic Git ref checks, `/admin/reset -> 403`):**
-  - [`evidence/hardened-run/effective-merger-policy.yaml`](evidence/hardened-run/effective-merger-policy.yaml) — live `openshell sandbox get sovereign-merger --policy-only` export
-  - [`evidence/hardened-run/ledger-dump.txt`](evidence/hardened-run/ledger-dump.txt) — zero duplicate OCSF taint rows (`1` supervisor event = `1` row), zero duplicate `ALLOW` verdicts
-  - [`evidence/hardened-run/prover-proofs.txt`](evidence/hardened-run/prover-proofs.txt) — Z3 prover-input hashes & verdicts
-  - [`evidence/hardened-run/ocsf-events.jsonl`](evidence/hardened-run/ocsf-events.jsonl) — raw hardened run OCSF JSONL
+  - [`evidence/hardened-run/effective-merger-policy.yaml`](evidence/hardened-run/effective-merger-policy.yaml) - live `openshell sandbox get sovereign-merger --policy-only` export
+  - [`evidence/hardened-run/ledger-dump.txt`](evidence/hardened-run/ledger-dump.txt) - zero duplicate OCSF taint rows (`1` supervisor event = `1` row), zero duplicate `ALLOW` verdicts
+  - [`evidence/hardened-run/prover-proofs.txt`](evidence/hardened-run/prover-proofs.txt) - Z3 prover-input hashes & verdicts
+  - [`evidence/hardened-run/ocsf-events.jsonl`](evidence/hardened-run/ocsf-events.jsonl) - raw hardened run OCSF JSONL
 
 ## Full Linux KVM Reproduction (Zero Docker)
 
