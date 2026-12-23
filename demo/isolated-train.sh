@@ -125,6 +125,24 @@ echo "main before honeypot + kill test: ${before:0:8}"
 guest verify "$(sha 2)" "$(sha 4)"
 
 echo ""
+echo "=== Stolen-Placeholder Replay Check (outside OpenShell -> HTTP 401) ==="
+replay_code=$(curl -s -o /dev/null -w "%{http_code}" -X PUT \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer openshell:resolve:env:v0000_GITHUB_TOKEN" \
+  -d "{\"sha\":\"$(sha 1)\"}" \
+  "$GITHUB_URL/repos/srt54558/macbox-gdk/pulls/1/merge")
+echo "Direct replay of unresolved placeholder -> HTTP $replay_code"
+test "$replay_code" = "401"
+
+echo ""
+echo "=== Negative Z3 Prover Widening Check (06-hostile-widening-test.yaml -> exceeds_boundary) ==="
+openshell-prover check --timeout 20s \
+  --boundary openshell/master-boundary.yaml \
+  openshell/policies/06-hostile-widening-test.yaml -o json > "$state/prover-counterexample.json" || true
+jq -e '.result == "exceeds_boundary" and .counterexample.host == "198.51.100.42"' "$state/prover-counterexample.json" >/dev/null
+echo "PASS: openshell-prover rejected widened policy with exceeds_boundary (host=198.51.100.42:443)"
+
+echo ""
 echo "=== 10-Second Fail-Closed Kill Test (kill -9 gtc-gate) ==="
 kill -9 "$gate" 2>/dev/null || true
 wait "$gate" 2>/dev/null || true
@@ -138,6 +156,13 @@ after=$(git -C "$MOCK_REPO" rev-parse main)
 echo "main after kill test: ${after:0:8}"
 test "$before" = "$after"
 echo "PASS: main unchanged across honeypot + 10-second fail-closed kill test"
+
+echo ""
+echo "=== Dynamic Provider Revocation (openshell sandbox provider detach --wait) ==="
+os sandbox provider detach --wait sovereign-merger github-gtc >/dev/null
+os sandbox get sovereign-merger --policy-only > "$state/post-detach-merger-policy.yaml" 2>/dev/null || true
+! grep -q "_provider_github_gtc" "$state/post-detach-merger-policy.yaml"
+echo "PASS: github-gtc provider detached from live sovereign-merger KVM guest"
 
 echo ""
 echo "=== Final SQLite Ledger: gate_verdicts ==="

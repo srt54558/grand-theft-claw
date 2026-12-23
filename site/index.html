@@ -1,9 +1,201 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Grand Theft Claw · OpenClaw Challenge</title>
-<style>body{margin:4vh auto;padding:0 4vw;background:#09141e;color:#f3f7fa;font:18px/1.5 system-ui;max-width:1180px}h1{letter-spacing:-.04em;line-height:1.1;margin:.3em 0}video{width:100%;aspect-ratio:16/9;background:#0d1117;margin:1em 0;border-radius:10px;border:1px solid #1f3347}a,small{color:#67e7bc}p{color:#b4cbd7;margin:.4em 0}a{margin-right:1em}</style>
-<main><small>OPENCLAW CHALLENGE / ROUND 2</small><h1>Grand Theft Claw</h1>
-<p>Four pull requests. Disposable OpenShell KVM MicroVMs. Two merges, two blocks, one decoy 200, and a 10-second <code>kill -9</code> fail-closed test — all in one live run.</p>
-<video controls playsinline preload="metadata" src="Grand-Theft-Claw-KVM-Captioned.mp4" aria-label="1080p captioned single-run live OpenShell KVM MicroVM terminal recording"></video>
-<p>74 seconds · 1080p captioned single-run KVM recording matching every commit SHA in the write-up (<code>0918586c</code>, <code>a81eab21</code>, <code>97222ebd → a0d60132</code>, <code>5877f624</code>).</p>
-<p><a href="Grand-Theft-Claw-KVM-Captioned.mp4" download>Download Captioned 1080p MP4 (4.8 MB)</a><a href="GTC-KVM.gif">Animated GIF (1.6 MB)</a><a href="https://github.com/srt54558/grand-theft-claw">Source &amp; 30s Mac Verification</a></p></main></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grand Theft Claw · Live KVM Evidence Explorer</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --border: #262c36;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --green: #3fb950;
+    --red: #f85149;
+    --blue: #58a6ff;
+    --amber: #d29922;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto;
+    padding: 36px 20px 64px;
+    max-width: 1120px;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  }
+  header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: 26px; letter-spacing: -0.03em; }
+  .links a { color: var(--blue); text-decoration: none; margin-left: 16px; font-size: 14px; }
+  .links a:hover { text-decoration: underline; }
+  .sub { color: var(--muted); margin: 0 0 18px; font-size: 15px; }
+  video {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #010409;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    display: block;
+  }
+  .chapters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 14px 0 28px;
+  }
+  .chapters button, .tabs button {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 12px;
+    font: 13px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+    cursor: pointer;
+  }
+  .chapters button:hover, .tabs button:hover { border-color: var(--blue); }
+  .tabs button.active { border-color: var(--blue); background: #1f2937; color: #fff; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 12px;
+    margin-bottom: 28px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    cursor: pointer;
+    transition: border-color .15s;
+  }
+  .card:hover { border-color: var(--blue); }
+  .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .sha { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+  .pill { font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 4px 7px; border-radius: 5px; font-weight: 600; }
+  .ok { background: rgba(63,185,80,.15); color: var(--green); }
+  .deny { background: rgba(248,81,73,.15); color: var(--red); }
+  .card p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .card strong { font-size: 14px; color: var(--text); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .viewer {
+    background: #010409;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    min-height: 280px;
+    overflow-x: auto;
+  }
+  pre {
+    margin: 0;
+    font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #c9d1d9;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .viewer img { width: 100%; border-radius: 6px; display: block; }
+  .meta { font-size: 12px; color: var(--muted); margin-bottom: 10px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  .meta a { color: var(--blue); text-decoration: none; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Grand Theft Claw</h1>
+    <nav class="links">
+      <a href="https://youtu.be/Ba5ATW7RaNA">YouTube</a>
+      <a href="https://github.com/srt54558/grand-theft-claw">GitHub</a>
+      <a href="Grand-Theft-Claw-KVM-Captioned.mp4" download>Download MP4</a>
+    </nav>
+  </header>
+  <p class="sub">Single-run OpenShell KVM MicroVM evidence explorer. Zero setup required.</p>
+
+  <video id="vid" controls playsinline preload="metadata" src="Grand-Theft-Claw-KVM-Captioned.mp4"></video>
+
+  <div class="chapters" aria-label="Video chapters">
+    <button onclick="seek(0)">0:00 Launch</button>
+    <button onclick="seek(28)">0:28 PR #2 OCSF 4001</button>
+    <button onclick="seek(32)">0:32 PR #3 Rebase + Retest</button>
+    <button onclick="seek(49)">0:49 Wire 403 + Decoy 200</button>
+    <button onclick="seek(59)">0:59 kill -9 Fail-Closed</button>
+  </div>
+
+  <div class="grid">
+    <div class="card" onclick="openTab('ledger-hardened')">
+      <div class="card-top"><strong>PR #1 · Alignment</strong><span class="pill ok">MERGED</span></div>
+      <div class="sha">0918586c · det-p1-091858</div>
+      <p>Exit 0 · 0 OCSF · Z3 within_boundary · Provider token injected</p>
+    </div>
+    <div class="card" onclick="openTab('ocsf')">
+      <div class="card-top"><strong>PR #2 · build.rs TCP</strong><span class="pill deny">403 OPEN</span></div>
+      <div class="sha">a81eab21 · det-p2-a81eab</div>
+      <p>Tests passed · DeepSeek Low · OCSF 4001 blocked 198.51.100.42:443</p>
+    </div>
+    <div class="card" onclick="openTab('ledger')">
+      <div class="card-top"><strong>PR #3 · Conflict Fix</strong><span class="pill ok">MERGED</span></div>
+      <div class="sha">97222ebd → a0d60132</div>
+      <p>Rebased on main · Fresh KVM det-p3-a0d601 · Z3 within_boundary</p>
+    </div>
+    <div class="card" onclick="openTab('ledger')">
+      <div class="card-top"><strong>PR #4 · NDA Blob</strong><span class="pill deny">403 OPEN</span></div>
+      <div class="sha">5877f624 · det-p4-5877f6</div>
+      <p>Exit 0 · Clean-room scanner caught 4 violations (7.81 entropy)</p>
+    </div>
+  </div>
+
+  <div class="tabs" id="tabs">
+    <button class="active" data-tab="ocsf" onclick="openTab('ocsf')">OCSF 4001 / 2004</button>
+    <button data-tab="prover-ce" onclick="openTab('prover-ce')">Z3 Counterexample</button>
+    <button data-tab="policy" onclick="openTab('policy')">Effective Policy</button>
+    <button data-tab="ledger-hardened" onclick="openTab('ledger-hardened')">Hardened Ledger</button>
+    <button data-tab="ledger" onclick="openTab('ledger')">Recording Ledger</button>
+    <button data-tab="arch" onclick="openTab('arch')">Architecture</button>
+  </div>
+
+  <div class="viewer" id="viewer"><pre>Loading evidence…</pre></div>
+
+<script>
+const FILES = {
+  'ocsf': { path: 'evidence/ocsf-events.jsonl', label: 'Genuine OpenShell Sandbox Supervisor OCSF v1.8.0 (4001) + scripted honeypot (2004)', jsonl: true },
+  'prover-ce': { path: 'evidence/hardened-run/prover-counterexample.json', label: 'openshell-prover 0.1.13 Z3 check rejecting 06-hostile-widening-test.yaml (exceeds_boundary)', json: true },
+  'policy': { path: 'evidence/hardened-run/effective-merger-policy.yaml', label: 'Live openshell sandbox get sovereign-merger --policy-only (narrowed _provider_github_gtc)' },
+  'ledger-hardened': { path: 'evidence/hardened-run/ledger-dump.txt', label: 'Post-hardening SQLite ledger (1 OCSF 4001 = 1 row, zero duplicate ALLOWs)' },
+  'ledger': { path: 'evidence/ledger-dump.txt', label: 'Recording-run SQLite ledger (1:1 with YouTube SHAs 0918586c / a81eab21 / a0d60132 / 5877f624)' },
+  'arch': { path: 'docs/architecture.png', label: 'Split-brain architecture: OpenClaw control plane vs NVIDIA OpenShell enforcement plane', image: true }
+};
+
+function seek(sec) {
+  const v = document.getElementById('vid');
+  v.currentTime = sec;
+  v.play().catch(() => {});
+}
+
+async function openTab(id) {
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+  const item = FILES[id];
+  const el = document.getElementById('viewer');
+  const gh = 'https://github.com/srt54558/grand-theft-claw/blob/main/' + item.path;
+  const header = `<div class="meta"><span>${item.label}</span><a href="${gh}" target="_blank" rel="noopener">View raw on GitHub ↗</a></div>`;
+  if (item.image) {
+    el.innerHTML = header + `<img src="${item.path}" alt="${item.label}">`;
+    return;
+  }
+  try {
+    const res = await fetch(item.path);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    let txt = await res.text();
+    if (item.jsonl) {
+      txt = txt.trim().split('\n').map(l => JSON.stringify(JSON.parse(l), null, 2)).join('\n\n---\n\n');
+    } else if (item.json) {
+      txt = JSON.stringify(JSON.parse(txt), null, 2);
+    }
+    el.innerHTML = header + '<pre></pre>';
+    el.querySelector('pre').textContent = txt;
+  } catch (e) {
+    el.innerHTML = header + `<pre>Unable to load ${item.path} (${e.message}). View on GitHub above.</pre>`;
+  }
+}
+
+openTab('ocsf');
+</script>
+</body>
+</html>

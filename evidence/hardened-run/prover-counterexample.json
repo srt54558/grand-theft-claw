@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prover_version": "0.1.13",
+  "check": "boundary",
+  "coverage": {
+    "domains": [
+      "filesystem",
+      "network_l4",
+      "network_rest",
+      "process",
+      "landlock"
+    ]
+  },
+  "result": "exceeds_boundary",
+  "exit_code": 1,
+  "inputs": {
+    "candidate": "openshell/policies/06-hostile-widening-test.yaml",
+    "boundary": "openshell/master-boundary.yaml"
+  },
+  "counterexample": {
+    "domain": "network",
+    "binary": null,
+    "ancestor_binary": null,
+    "binary_identity_required": false,
+    "host": "198.51.100.42",
+    "destination_ip": "198.51.100.42",
+    "trusted_gateway": false,
+    "port": 443,
+    "protocol": "rest",
+    "method": "POST",
+    "path": "/exfil"
+  },
+  "reason_code": null,
+  "reason": null
+}

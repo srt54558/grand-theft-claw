@@ -15,6 +15,10 @@ jobs:
       - run: curl --fail --location --retry 3 https://github.com/srt54558/grand-theft-claw/releases/download/v0.1.0/Grand-Theft-Claw-KVM-Captioned.mp4 -o site/Grand-Theft-Claw-KVM-Captioned.mp4
       - run: curl --fail --location --retry 3 https://github.com/srt54558/grand-theft-claw/releases/download/v0.1.0/Grand-Theft-Claw-KVM.mp4 -o site/Grand-Theft-Claw-KVM.mp4
       - run: curl --fail --location --retry 3 https://github.com/srt54558/grand-theft-claw/releases/download/v0.1.0/GTC-KVM.gif -o site/GTC-KVM.gif
+      - run: |
+          mkdir -p site/evidence site/docs
+          cp -R evidence/* site/evidence/
+          cp docs/architecture.png site/docs/architecture.png
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
