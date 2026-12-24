@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export PATH="$HOME/.openclaw/bin:$HOME/.cargo/bin:/usr/local/bin:$PATH"
 profile=$(mktemp -d)
 trap 'rm -rf -- "$profile"' EXIT
 export XDG_CACHE_HOME="$profile/cache"

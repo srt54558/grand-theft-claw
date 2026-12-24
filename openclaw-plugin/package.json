@@ -1,1 +1,11 @@
-{"name":"grand-theft-claw","version":"0.1.0","type":"module","openclaw":{"extensions":["./index.js"]}}
+{
+  "name": "grand-theft-claw",
+  "version": "0.1.0",
+  "description": "OpenClaw plugin for Grand Theft Claw: KVM merge-train orchestration, Z3 policy proofs, clean-room/ledger tools, safety hooks, and independent run auditing.",
+  "type": "module",
+  "openclaw": {
+    "extensions": [
+      "./index.js"
+    ]
+  }
+}

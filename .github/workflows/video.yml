@@ -16,8 +16,12 @@ jobs:
       - run: curl --fail --location --retry 3 https://github.com/srt54558/grand-theft-claw/releases/download/v0.1.0/Grand-Theft-Claw-KVM.mp4 -o site/Grand-Theft-Claw-KVM.mp4
       - run: curl --fail --location --retry 3 https://github.com/srt54558/grand-theft-claw/releases/download/v0.1.0/GTC-KVM.gif -o site/GTC-KVM.gif
       - run: |
-          mkdir -p site/evidence site/docs
+          mkdir -p site/evidence site/evidence/benchmark site/docs
           cp -R evidence/* site/evidence/
+          if [ -d evidence/benchmark ] && [ -n "$(ls -A evidence/benchmark 2>/dev/null)" ]; then
+            cp -R evidence/benchmark/* site/evidence/benchmark/
+          fi
+          cp CLAIMS.md site/CLAIMS.md
           cp docs/architecture.png site/docs/architecture.png
       - uses: actions/upload-pages-artifact@v3
         with:

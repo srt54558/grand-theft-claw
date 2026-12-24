@@ -191,3 +191,96 @@ pub async fn spawn_ocsf_tailer(db_path: PathBuf, ocsf_path: PathBuf) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn ocsf_burst_1000_lines_zero_dropped_taints_and_exact_uid_dedup() {
+        let ledger = Ledger::open_in_memory().unwrap();
+        let sha = "1111222233334444555566667777888899990000";
+        let sandbox_name = "det-p2-burst";
+        ledger.record_detonation(sha, 2, sandbox_name, 0).unwrap();
+        ledger.record_cleanroom(sha, 2, true, &[]).unwrap();
+        ledger
+            .record_prover(sha, 2, "within_boundary", "hash-burst", "")
+            .unwrap();
+
+        let tmp_path = std::env::temp_dir().join(format!(
+            "gtc-ocsf-burst-{}-{}.jsonl",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        ));
+
+        let mut lines_written = 0usize;
+        {
+            let mut f = File::create(&tmp_path).unwrap();
+
+            // 600 allowed/info OCSF events (must NOT taint)
+            for i in 0..600 {
+                let class_uid = if i % 2 == 0 { 4001 } else { 1007 };
+                writeln!(
+                    f,
+                    r#"{{"class_uid":{},"action_id":1,"disposition_id":1,"metadata":{{"uid":"uid-allow-{:04}"}},"device":{{"container":{{"name":"{}"}}}},"message":"Allowed activity #{}"}}"#,
+                    class_uid, i, sandbox_name, i
+                )
+                .unwrap();
+                lines_written += 1;
+            }
+
+            // 250 unique 4001 denial events (all 250 MUST be recorded as taints)
+            for i in 0..250 {
+                let prefix = if i % 3 == 0 {
+                    "2026-12-24T00:00:00Z WARN supervisor OCSF-JSON "
+                } else {
+                    ""
+                };
+                writeln!(
+                    f,
+                    r#"{}{{"class_uid":4001,"action_id":2,"disposition_id":2,"metadata":{{"uid":"uid-deny-{:04}"}},"device":{{"container":{{"name":"{}"}}}},"message":"Blocked egress #{} to 198.51.100.42:443"}}"#,
+                    prefix, i, sandbox_name, i
+                )
+                .unwrap();
+                lines_written += 1;
+            }
+
+            // 150 duplicate 4001 denial events reusing existing metadata.uid (all 150 MUST be deduplicated)
+            for i in 0..150 {
+                let prefix = if i % 2 == 0 {
+                    "2026-12-24T00:00:01Z WARN supervisor OCSF-JSON "
+                } else {
+                    ""
+                };
+                writeln!(
+                    f,
+                    r#"{}{{"class_uid":4001,"action_id":2,"disposition_id":2,"metadata":{{"uid":"uid-deny-{:04}"}},"device":{{"container":{{"name":"{}"}}}},"message":"Blocked egress #{} duplicate"}}"#,
+                    prefix, i, sandbox_name, i
+                )
+                .unwrap();
+                lines_written += 1;
+            }
+        }
+
+        assert_eq!(lines_written, 1000, "test burst must contain exactly 1,000 lines");
+
+        let (end_offset, findings) = ingest_ocsf_file(&ledger, &tmp_path, 0).unwrap();
+        assert!(end_offset > 0);
+        assert_eq!(
+            findings, 250,
+            "expected all 250 unique 4001 denials with zero dropped taints and 150 duplicates deduplicated"
+        );
+
+        // Re-ingesting the same file from offset 0 must record 0 new findings
+        let (_, replay_findings) = ingest_ocsf_file(&ledger, &tmp_path, 0).unwrap();
+        assert_eq!(replay_findings, 0, "replayed burst must be fully deduplicated by metadata.uid");
+
+        let att = ledger.verify_merge_attestation(sha, 2).unwrap();
+        assert!(!att.allowed);
+        assert_eq!(att.reason_code, "ocsf_security_taint");
+        assert_eq!(att.detonation.unwrap().ocsf_findings_count, 250);
+
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+}

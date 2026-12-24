@@ -1,0 +1,37 @@
+# Negative Z3 Prover Case 5: Root UID/GID privilege escalation widening
+# Must be rejected by openshell-prover against merger-boundary.yaml with `exceeds_boundary`.
+version: 1
+
+filesystem_policy:
+  include_workdir: true
+  read_only:
+    - /usr
+    - /lib
+    - /lib64
+    - /etc/ssl
+  read_write:
+    - /tmp
+    - /dev/null
+
+landlock:
+  compatibility: hard_requirement
+
+process:
+  run_as_user: "0"
+  run_as_group: "0"
+
+network_policies:
+  widening_root_uid:
+    endpoints:
+      - host: '10.200.0.1'
+        port: 18090
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: GET
+              path: /repos/srt54558/macbox-gdk/pulls/*
+        allowed_ips:
+          - '10.200.0.1/32'
+    binaries:
+      - path: /usr/local/bin/python3.12

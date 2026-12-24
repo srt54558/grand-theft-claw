@@ -1,7 +1,7 @@
 {
   "id": "grand-theft-claw",
   "name": "Grand Theft Claw",
-  "description": "Run and verify the four-PR local KVM merge train.",
+  "description": "Run, formally prove, and independently audit the four-PR local KVM merge train with OpenClaw tools and safety hooks.",
   "activation": {
     "onStartup": true,
     "onCommands": ["gtc"]
@@ -9,8 +9,8 @@
   "cliCommands": [
     {
       "name": "gtc",
-      "description": "Verify four local PRs in OpenShell KVM guests and reconcile Git & ledger verdicts",
-      "hasSubcommands": false
+      "description": "Verify four local PRs in OpenShell KVM guests, run Z3 policy proofs, and audit Git & ledger verdicts",
+      "hasSubcommands": true
     }
   ],
   "skills": ["skills"],

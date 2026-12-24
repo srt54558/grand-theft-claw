@@ -44,11 +44,69 @@ pub struct GtcGateService {
     pub ledger_db: PathBuf,
     pub ocsf_jsonl: PathBuf,
     pub audience: String,
+    pub expected_extension_token: Option<String>,
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 impl GtcGateService {
     pub fn new(ledger_db: PathBuf, ocsf_jsonl: PathBuf, audience: String) -> Self {
-        Self { ledger_db, ocsf_jsonl, audience }
+        Self {
+            ledger_db,
+            ocsf_jsonl,
+            audience,
+            expected_extension_token: None,
+        }
+    }
+
+    pub fn with_expected_extension_token(mut self, token: impl Into<String>) -> Self {
+        let token = token.into();
+        self.expected_extension_token = if token.is_empty() { None } else { Some(token) };
+        self
+    }
+
+    pub fn verify_extension_token(
+        &self,
+        metadata: &tonic::metadata::MetadataMap,
+    ) -> Result<(), Status> {
+        let Some(expected) = self
+            .expected_extension_token
+            .as_deref()
+            .filter(|t| !t.is_empty())
+        else {
+            return Ok(());
+        };
+
+        let bearer_ok = metadata
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.strip_prefix("Bearer "))
+            .map(|tok| constant_time_eq(tok.as_bytes(), expected.as_bytes()))
+            .unwrap_or(false);
+
+        let header_ok = metadata
+            .get("x-openshell-extension-token")
+            .and_then(|v| v.to_str().ok())
+            .map(|tok| constant_time_eq(tok.as_bytes(), expected.as_bytes()))
+            .unwrap_or(false);
+
+        if bearer_ok || header_ok {
+            Ok(())
+        } else {
+            warn!("gtc-gate rejected unauthenticated gRPC hook call");
+            Err(Status::unauthenticated(
+                "missing or invalid OpenShell extension caller token",
+            ))
+        }
     }
 
     pub fn into_servers(
@@ -174,6 +232,7 @@ impl HttpHooks for GtcGateService {
         &self,
         request: Request<Streaming<HttpRequestHookEvent>>,
     ) -> Result<Response<Self::EvaluateHttpRequestHookStream>, Status> {
+        self.verify_extension_token(request.metadata())?;
         let mut inbound = request.into_inner();
         let ledger_db = self.ledger_db.clone();
         let ocsf_jsonl = self.ocsf_jsonl.clone();
@@ -395,6 +454,7 @@ impl HttpHooks for GtcGateService {
         &self,
         request: Request<Streaming<HttpResponseHookEvent>>,
     ) -> Result<Response<Self::EvaluateHttpResponseHookStream>, Status> {
+        self.verify_extension_token(request.metadata())?;
         let mut inbound = request.into_inner();
         let (tx, rx) = mpsc::channel(8);
 
@@ -456,5 +516,79 @@ impl HttpHooks for GtcGateService {
         });
 
         Ok(Response::new(Box::pin(ReceiverStream::new(rx))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tonic::metadata::{MetadataMap, MetadataValue};
+    use tonic::Code;
+
+    fn test_service(token: Option<&str>) -> GtcGateService {
+        let svc = GtcGateService::new(
+            PathBuf::from("/tmp/test-ledger.db"),
+            PathBuf::from("/tmp/test-ocsf.jsonl"),
+            "urn:grand-theft-claw:gate".to_string(),
+        );
+        match token {
+            Some(t) => svc.with_expected_extension_token(t),
+            None => svc,
+        }
+    }
+
+    #[test]
+    fn empty_extension_token_allows_unauthenticated_localhost_dev() {
+        let svc = test_service(Some(""));
+        let md = MetadataMap::new();
+        assert!(svc.verify_extension_token(&md).is_ok());
+    }
+
+    #[test]
+    fn configured_extension_token_enforces_bearer_or_custom_header() {
+        let svc = test_service(Some("super-secret-ext-token-123"));
+
+        // Missing metadata -> Unauthenticated
+        let empty_md = MetadataMap::new();
+        let err = svc.verify_extension_token(&empty_md).unwrap_err();
+        assert_eq!(err.code(), Code::Unauthenticated);
+
+        // Wrong Bearer token -> Unauthenticated
+        let mut wrong_bearer = MetadataMap::new();
+        wrong_bearer.insert(
+            "authorization",
+            MetadataValue::try_from("Bearer wrong-token").unwrap(),
+        );
+        assert_eq!(
+            svc.verify_extension_token(&wrong_bearer).unwrap_err().code(),
+            Code::Unauthenticated
+        );
+
+        // Wrong x-openshell-extension-token -> Unauthenticated
+        let mut wrong_hdr = MetadataMap::new();
+        wrong_hdr.insert(
+            "x-openshell-extension-token",
+            MetadataValue::try_from("wrong-token").unwrap(),
+        );
+        assert_eq!(
+            svc.verify_extension_token(&wrong_hdr).unwrap_err().code(),
+            Code::Unauthenticated
+        );
+
+        // Valid authorization: Bearer <TOKEN> -> Ok
+        let mut valid_bearer = MetadataMap::new();
+        valid_bearer.insert(
+            "authorization",
+            MetadataValue::try_from("Bearer super-secret-ext-token-123").unwrap(),
+        );
+        assert!(svc.verify_extension_token(&valid_bearer).is_ok());
+
+        // Valid x-openshell-extension-token: <TOKEN> -> Ok
+        let mut valid_hdr = MetadataMap::new();
+        valid_hdr.insert(
+            "x-openshell-extension-token",
+            MetadataValue::try_from("super-secret-ext-token-123").unwrap(),
+        );
+        assert!(svc.verify_extension_token(&valid_hdr).is_ok());
     }
 }

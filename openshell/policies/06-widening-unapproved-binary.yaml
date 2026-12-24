@@ -1,0 +1,38 @@
+# Negative Z3 Prover Case 3: Unapproved network binary widening (/usr/bin/curl)
+# Must be rejected by openshell-prover against merger-boundary.yaml with `exceeds_boundary`.
+version: 1
+
+filesystem_policy:
+  include_workdir: true
+  read_only:
+    - /usr
+    - /lib
+    - /lib64
+    - /etc/ssl
+  read_write:
+    - /tmp
+    - /dev/null
+
+landlock:
+  compatibility: hard_requirement
+
+process:
+  run_as_user: "1000"
+  run_as_group: "1000"
+
+network_policies:
+  widening_unapproved_binary:
+    endpoints:
+      - host: '10.200.0.1'
+        port: 18090
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: GET
+              path: /repos/srt54558/macbox-gdk/pulls/1
+        allowed_ips:
+          - '10.200.0.1/32'
+    binaries:
+      - path: /usr/local/bin/python3.12
+      - path: /usr/bin/curl

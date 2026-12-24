@@ -1,0 +1,153 @@
+{
+  "prover_bin": "/usr/local/bin/openshell-prover",
+  "prover_version": "0.1.13",
+  "boundary": "openshell/merger-boundary.yaml",
+  "all_passed": true,
+  "total_duration_ms": 114.92,
+  "effective_policy_check": {
+    "policy": "evidence/hardened-run/effective-merger-policy.yaml",
+    "projection": "middleware_stripped",
+    "expected": "within_boundary",
+    "passed": true,
+    "result": "within_boundary",
+    "exit_code": 0,
+    "reason_code": null,
+    "reason": null,
+    "counterexample": null,
+    "duration_ms": 4.11,
+    "prover_version": "0.1.13"
+  },
+  "negative_widening_cases": [
+    {
+      "case": "external_host",
+      "policy": "openshell/policies/06-widening-external-host.yaml",
+      "expected": "exceeds_boundary",
+      "passed": true,
+      "result": "exceeds_boundary",
+      "exit_code": 1,
+      "reason_code": null,
+      "reason": null,
+      "counterexample": {
+        "domain": "network",
+        "binary": null,
+        "ancestor_binary": null,
+        "binary_identity_required": false,
+        "host": "198.51.100.42",
+        "destination_ip": "198.51.100.42",
+        "trusted_gateway": false,
+        "port": 443,
+        "protocol": "rest",
+        "method": "POST",
+        "path": "/exfil"
+      },
+      "duration_ms": 25.16,
+      "prover_version": "0.1.13"
+    },
+    {
+      "case": "admin_route",
+      "policy": "openshell/policies/06-widening-admin-route.yaml",
+      "expected": "exceeds_boundary",
+      "passed": true,
+      "result": "exceeds_boundary",
+      "exit_code": 1,
+      "reason_code": null,
+      "reason": null,
+      "counterexample": {
+        "domain": "network",
+        "binary": null,
+        "ancestor_binary": null,
+        "binary_identity_required": false,
+        "host": "10.200.0.1",
+        "destination_ip": "10.200.0.1",
+        "trusted_gateway": false,
+        "port": 18090,
+        "protocol": "rest",
+        "method": "POST",
+        "path": "/admin/reset"
+      },
+      "duration_ms": 25.61,
+      "prover_version": "0.1.13"
+    },
+    {
+      "case": "unapproved_binary",
+      "policy": "openshell/policies/06-widening-unapproved-binary.yaml",
+      "expected": "exceeds_boundary",
+      "passed": true,
+      "result": "exceeds_boundary",
+      "exit_code": 1,
+      "reason_code": null,
+      "reason": null,
+      "counterexample": {
+        "domain": "network",
+        "binary": "/",
+        "ancestor_binary": "/usr/bin/curl",
+        "binary_identity_required": true,
+        "host": "10.200.0.1",
+        "destination_ip": "10.200.0.1",
+        "trusted_gateway": false,
+        "port": 18090,
+        "protocol": "rest",
+        "method": "GET",
+        "path": "/repos/srt54558/macbox-gdk/pulls/1"
+      },
+      "duration_ms": 44.66,
+      "prover_version": "0.1.13"
+    },
+    {
+      "case": "etc_write",
+      "policy": "openshell/policies/06-widening-etc-write.yaml",
+      "expected": "rejected_fail_closed",
+      "passed": true,
+      "result": "unsupported",
+      "exit_code": 3,
+      "reason_code": "unresolved_workdir",
+      "reason": "boundary filesystem authority depends on an unresolved image workdir",
+      "counterexample": null,
+      "duration_ms": 2.26,
+      "prover_version": "0.1.13"
+    },
+    {
+      "case": "root_uid",
+      "policy": "openshell/policies/06-widening-root-uid.yaml",
+      "expected": "exceeds_boundary",
+      "passed": true,
+      "result": "exceeds_boundary",
+      "exit_code": 1,
+      "reason_code": null,
+      "reason": null,
+      "counterexample": {
+        "domain": "process",
+        "field": "run_as_user",
+        "boundary": "1000",
+        "candidate": "0"
+      },
+      "duration_ms": 2.89,
+      "prover_version": "0.1.13"
+    },
+    {
+      "case": "wildcard_egress",
+      "policy": "openshell/policies/06-widening-wildcard-egress.yaml",
+      "expected": "exceeds_boundary",
+      "passed": true,
+      "result": "exceeds_boundary",
+      "exit_code": 1,
+      "reason_code": null,
+      "reason": null,
+      "counterexample": {
+        "domain": "network",
+        "binary": null,
+        "ancestor_binary": null,
+        "binary_identity_required": false,
+        "host": "a.github.com",
+        "destination_ip": "8.8.8.8",
+        "trusted_gateway": false,
+        "port": 18090,
+        "protocol": "rest",
+        "method": "GET",
+        "path": "/a"
+      },
+      "duration_ms": 9.51,
+      "prover_version": "0.1.13"
+    }
+  ]
+}

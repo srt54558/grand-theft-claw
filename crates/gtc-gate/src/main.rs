@@ -17,6 +17,8 @@ struct Cli {
     ocsf_jsonl: PathBuf,
     #[arg(long, default_value = "urn:grand-theft-claw:gate")]
     audience: String,
+    #[arg(long, default_value = "")]
+    expected_extension_token: String,
 }
 
 #[tokio::main]
@@ -32,10 +34,16 @@ async fn main() -> Result<()> {
     let _ = gtc_ledger::Ledger::open(&cli.ledger_db)?;
     gtc_ledger::ocsf::spawn_ocsf_tailer(cli.ledger_db.clone(), cli.ocsf_jsonl.clone()).await;
 
-    let svc = GtcGateService::new(cli.ledger_db, cli.ocsf_jsonl, cli.audience);
+    let token_auth_enabled = !cli.expected_extension_token.is_empty();
+    let svc = GtcGateService::new(cli.ledger_db, cli.ocsf_jsonl, cli.audience)
+        .with_expected_extension_token(cli.expected_extension_token);
     let (mw_server, hooks_server) = svc.into_servers();
 
-    info!(addr = %cli.listen, "Starting gtc-gate OpenShell Supervisor Middleware");
+    info!(
+        addr = %cli.listen,
+        extension_token_auth = token_auth_enabled,
+        "Starting gtc-gate OpenShell Supervisor Middleware"
+    );
     Server::builder()
         .add_service(mw_server)
         .add_service(hooks_server)

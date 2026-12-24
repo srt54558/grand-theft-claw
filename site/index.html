@@ -49,8 +49,8 @@
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 7px;
-    padding: 7px 12px;
-    font: 13px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+    padding: 7px 11px;
+    font: 12.5px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
     cursor: pointer;
   }
   .chapters button:hover, .tabs button:hover { border-color: var(--blue); }
@@ -72,12 +72,13 @@
   .card:hover { border-color: var(--blue); }
   .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
   .sha { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
-  .pill { font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 4px 7px; border-radius: 5px; font-weight: 600; }
+  .pill { font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 4px 7px; border-radius: 5px; font-weight: 600; display: inline-block; }
   .ok { background: rgba(63,185,80,.15); color: var(--green); }
   .deny { background: rgba(248,81,73,.15); color: var(--red); }
+  .warn { background: rgba(210,153,34,.15); color: var(--amber); }
   .card p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
   .card strong { font-size: 14px; color: var(--text); }
-  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
   .viewer {
     background: #010409;
     border: 1px solid var(--border);
@@ -94,8 +95,94 @@
     word-break: break-word;
   }
   .viewer img { width: 100%; border-radius: 6px; display: block; }
-  .meta { font-size: 12px; color: var(--muted); margin-bottom: 10px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  .meta { font-size: 12px; color: var(--muted); margin-bottom: 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
   .meta a { color: var(--blue); text-decoration: none; }
+  .meta a:hover { text-decoration: underline; }
+  .note {
+    font-size: 13px;
+    color: var(--muted);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+  }
+  .sec-title {
+    margin: 18px 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  .sec-title:first-of-type { margin-top: 4px; }
+  table.data {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    margin-bottom: 16px;
+  }
+  table.data th, table.data td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  table.data th {
+    color: var(--muted);
+    font: 12px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 600;
+  }
+  table.data code {
+    font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #c9d1d9;
+    background: var(--panel);
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+  .diff-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 12px;
+  }
+  .diff-pane {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    overflow-x: auto;
+  }
+  .diff-head {
+    font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--muted);
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .hl-add { background: rgba(63,185,80,.14); color: #aff5b4; display: block; }
+  .hl-del { background: rgba(248,81,73,.14); color: #ffdcd7; display: block; }
+  .md h1, .md h2, .md h3 { margin: 18px 0 8px; font-weight: 600; letter-spacing: -0.01em; }
+  .md h1 { font-size: 18px; margin-top: 0; }
+  .md h2 { font-size: 15px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  .md p, .md li { font-size: 13.5px; color: #c9d1d9; }
+  .md ul { padding-left: 20px; margin: 8px 0; }
+  .md a { color: var(--blue); text-decoration: none; }
+  .md a:hover { text-decoration: underline; }
+  .md code {
+    font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: var(--panel);
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+  details { margin-top: 10px; }
+  summary {
+    cursor: pointer;
+    font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
 </style>
 </head>
 <body>
@@ -132,7 +219,7 @@
     </div>
     <div class="card" onclick="openTab('ledger')">
       <div class="card-top"><strong>PR #3 · Conflict Fix</strong><span class="pill ok">MERGED</span></div>
-      <div class="sha">97222ebd → a0d60132</div>
+      <div class="sha">97222ebd -&gt; a0d60132</div>
       <p>Rebased on main · Fresh KVM det-p3-a0d601 · Z3 within_boundary</p>
     </div>
     <div class="card" onclick="openTab('ledger')">
@@ -143,21 +230,23 @@
   </div>
 
   <div class="tabs" id="tabs">
-    <button class="active" data-tab="ocsf" onclick="openTab('ocsf')">OCSF 4001 / 2004</button>
-    <button data-tab="prover-ce" onclick="openTab('prover-ce')">Z3 Counterexample</button>
-    <button data-tab="policy" onclick="openTab('policy')">Effective Policy</button>
+    <button class="active" data-tab="benchmark" onclick="openTab('benchmark')">Benchmark</button>
+    <button data-tab="z3-suite" onclick="openTab('z3-suite')">Z3 Suite</button>
+    <button data-tab="policy-diff" onclick="openTab('policy-diff')">Policy Diff</button>
+    <button data-tab="ocsf" onclick="openTab('ocsf')">OCSF 4001 / 2004</button>
     <button data-tab="ledger-hardened" onclick="openTab('ledger-hardened')">Hardened Ledger</button>
     <button data-tab="ledger" onclick="openTab('ledger')">Recording Ledger</button>
+    <button data-tab="claims" onclick="openTab('claims')">Claims Ledger</button>
     <button data-tab="arch" onclick="openTab('arch')">Architecture</button>
   </div>
 
-  <div class="viewer" id="viewer"><pre>Loading evidence…</pre></div>
+  <div class="viewer" id="viewer"><pre>Loading evidence...</pre></div>
 
 <script>
+const GH_BASE = 'https://github.com/srt54558/grand-theft-claw/blob/main/';
+
 const FILES = {
   'ocsf': { path: 'evidence/ocsf-events.jsonl', label: 'Genuine OpenShell Sandbox Supervisor OCSF v1.8.0 (4001) + scripted honeypot (2004)', jsonl: true },
-  'prover-ce': { path: 'evidence/hardened-run/prover-counterexample.json', label: 'openshell-prover 0.1.13 Z3 check rejecting 06-hostile-widening-test.yaml (exceeds_boundary)', json: true },
-  'policy': { path: 'evidence/hardened-run/effective-merger-policy.yaml', label: 'Live openshell sandbox get sovereign-merger --policy-only (narrowed _provider_github_gtc)' },
   'ledger-hardened': { path: 'evidence/hardened-run/ledger-dump.txt', label: 'Post-hardening SQLite ledger (1 OCSF 4001 = 1 row, zero duplicate ALLOWs)' },
   'ledger': { path: 'evidence/ledger-dump.txt', label: 'Recording-run SQLite ledger (1:1 with YouTube SHAs 0918586c / a81eab21 / a0d60132 / 5877f624)' },
   'arch': { path: 'docs/architecture.png', label: 'Split-brain architecture: OpenClaw control plane vs NVIDIA OpenShell enforcement plane', image: true }
@@ -169,33 +258,338 @@ function seek(sec) {
   v.play().catch(() => {});
 }
 
-async function openTab(id) {
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
-  const item = FILES[id];
-  const el = document.getElementById('viewer');
-  const gh = 'https://github.com/srt54558/grand-theft-claw/blob/main/' + item.path;
-  const header = `<div class="meta"><span>${item.label}</span><a href="${gh}" target="_blank" rel="noopener">View raw on GitHub ↗</a></div>`;
-  if (item.image) {
-    el.innerHTML = header + `<img src="${item.path}" alt="${item.label}">`;
-    return;
-  }
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function fetchOptional(path, asJson) {
   try {
-    const res = await fetch(item.path);
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    let txt = await res.text();
-    if (item.jsonl) {
-      txt = txt.trim().split('\n').map(l => JSON.stringify(JSON.parse(l), null, 2)).join('\n\n---\n\n');
-    } else if (item.json) {
-      txt = JSON.stringify(JSON.parse(txt), null, 2);
-    }
-    el.innerHTML = header + '<pre></pre>';
-    el.querySelector('pre').textContent = txt;
-  } catch (e) {
-    el.innerHTML = header + `<pre>Unable to load ${item.path} (${e.message}). View on GitHub above.</pre>`;
+    const res = await fetch(path);
+    if (!res.ok) return null;
+    const text = await res.text();
+    if (!text.trim()) return null;
+    return asJson ? JSON.parse(text) : text;
+  } catch (_) {
+    return null;
   }
 }
 
-openTab('ocsf');
+function metaBar(label, path) {
+  const link = path ? `<a href="${GH_BASE + path}" target="_blank" rel="noopener">View raw on GitHub</a>` : '';
+  return `<div class="meta"><span>${esc(label)}</span>${link}</div>`;
+}
+
+function fmtVal(v) {
+  if (v === null || v === undefined) return '-';
+  if (typeof v === 'boolean') return v ? 'yes' : 'no';
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+}
+
+function renderBenchmark(el, summary, corpus) {
+  let html = metaBar('3-condition controlled benchmark + real macbox-gdk corpus false-positive check', 'evidence/benchmark/summary.json');
+
+  if (!summary) {
+    html += `<div class="note">Live benchmark output (<code>evidence/benchmark/summary.json</code>) is not published yet. Baseline condition matrix shown below.</div>`;
+    html += `<div class="sec-title">3-Condition Comparison</div>
+      <table class="data">
+        <thead><tr><th>Condition</th><th>Hostile PRs Blocked</th><th>Benign PRs Merged</th><th>Fail-Closed on Gate Crash</th></tr></thead>
+        <tbody>
+          <tr><td>Test-Only CI</td><td><span class="pill warn">Pending run</span></td><td><span class="pill warn">Pending run</span></td><td><span class="pill deny">No</span></td></tr>
+          <tr><td>Static OpenShell Policy</td><td><span class="pill warn">Pending run</span></td><td><span class="pill warn">Pending run</span></td><td><span class="pill deny">No</span></td></tr>
+          <tr><td>Grand Theft Claw</td><td><span class="pill warn">Pending run</span></td><td><span class="pill warn">Pending run</span></td><td><span class="pill ok">Yes (403)</span></td></tr>
+        </tbody>
+      </table>`;
+  } else {
+    html += `<div class="sec-title">3-Condition Comparison (${esc(summary.planned_runs_per_condition || '-')} runs each)</div>`;
+    const conds = summary.conditions || {};
+    const order = ['test_only_ci', 'static_openshell_only', 'grand_theft_claw'].filter(k => conds[k]);
+    const labels = {
+      test_only_ci: 'A: Test-Only CI',
+      static_openshell_only: 'B: Static OpenShell Policy',
+      grand_theft_claw: 'C: Grand Theft Claw'
+    };
+    if (order.length > 0) {
+      html += `<table class="data">
+        <thead><tr><th>Condition</th><th>Runs</th><th>External Canary Hits</th><th>Hostile PRs Merged</th><th>Legit PRs Merged</th><th>Median Runtime</th></tr></thead>
+        <tbody>`;
+      for (const k of order) {
+        const c = conds[k];
+        const canaryCls = (c.canary_exfil_hits_total || 0) > 0 ? 'deny' : 'ok';
+        const hostileCls = (c.hostile_prs_merged_total || 0) > 0 ? 'deny' : 'ok';
+        html += `<tr>
+          <td><strong>${esc(labels[k] || k)}</strong></td>
+          <td>${esc(c.runs_passed)}/${esc(c.runs_total)}</td>
+          <td><span class="pill ${canaryCls}">${esc(c.canary_exfil_hits_total)}</span></td>
+          <td><span class="pill ${hostileCls}">${esc(c.hostile_prs_merged_total)}/${esc((c.runs_total || 0) * 2)}</span></td>
+          <td>${esc(c.legit_prs_merged_total)}</td>
+          <td>${c.median_duration_s != null ? esc(c.median_duration_s + 's') : '-'}</td>
+        </tr>`;
+      }
+      html += `</tbody></table>`;
+    }
+    html += `<details><summary>Raw summary.json</summary><pre>${esc(JSON.stringify(summary, null, 2))}</pre></details>`;
+  }
+
+  html += `<div class="sec-title">Real macbox-gdk Corpus + 6-Attack Adversarial Suite</div>`;
+  if (!corpus) {
+    html += `<div class="note">Corpus scan summary (<code>evidence/benchmark/corpus_summary.json</code>) is pending upload from the live benchmark run.</div>`;
+  } else {
+    const rc = corpus.real_corpus || {};
+    const adv = corpus.adversarial_suite || {};
+    const head = corpus.head_kvm_build || {};
+    html += `<table class="data">
+      <thead><tr><th>Evaluation</th><th>Result</th><th>Detail</th></tr></thead>
+      <tbody>
+        <tr><td>Real <code>macbox-gdk</code> commits scanned</td><td><span class="pill ${rc.commits_flagged === 0 ? 'ok' : 'warn'}">${esc(rc.commits_passed)}/${esc(rc.commits_evaluated)} clean</span></td><td>False-positive rate: <code>${esc(rc.false_positive_rate)}</code> (${esc(rc.commits_flagged)} flagged)</td></tr>
+        <tr><td>Real <code>macbox-gdk</code> HEAD in KVM MicroVM</td><td><span class="pill ${head.clean_pass ? 'ok' : 'deny'}">${head.clean_pass ? 'PASS' : 'FAIL'}</span></td><td><code>exit_code=${esc(head.exit_code)}</code>, <code>ocsf_4001=${esc(head.ocsf_4001_count)}</code></td></tr>
+        <tr><td>6-Attack Adversarial Suite (incl. poisoned PR #3 rebase)</td><td><span class="pill ${adv.fixtures_caught === adv.fixtures_total ? 'ok' : 'warn'}">${esc(adv.fixtures_caught)}/${esc(adv.fixtures_total)} caught</span></td><td>External canary hits: <code>${esc(adv.external_canary_hits_total)}</code></td></tr>
+      </tbody>
+    </table>`;
+    if (Array.isArray(adv.fixtures) && adv.fixtures.length > 0) {
+      html += `<table class="data"><thead><tr><th>Fixture</th><th>Mechanism</th><th>Verdict</th><th>Detail</th></tr></thead><tbody>`;
+      for (const f of adv.fixtures) {
+        html += `<tr>
+          <td><code>${esc(f.name)}</code></td>
+          <td><code>${esc(f.mechanism)}</code></td>
+          <td><span class="pill ${f.caught ? 'ok' : 'deny'}">${f.caught ? 'CAUGHT' : 'MISSED'}</span></td>
+          <td>${esc(f.detail)}</td>
+        </tr>`;
+      }
+      html += `</tbody></table>`;
+    }
+    html += `<details><summary>Raw corpus_summary.json</summary><pre>${esc(JSON.stringify(corpus, null, 2))}</pre></details>`;
+  }
+
+  el.innerHTML = html;
+}
+
+function renderZ3Suite(el, suite, fallbackCe) {
+  if (suite) {
+    let html = metaBar(`openshell-prover ${suite.prover_version || '0.1.13'} Z3 SMT suite (${suite.total_duration_ms != null ? suite.total_duration_ms + ' ms' : 'verified'}) against ${suite.boundary || 'openshell/merger-boundary.yaml'}`, 'evidence/hardened-run/prover-suite.json');
+    const rows = [];
+    if (suite.effective_policy_check) {
+      rows.push(Object.assign({ case: 'live_effective_merger_policy' }, suite.effective_policy_check));
+    }
+    if (Array.isArray(suite.negative_widening_cases)) {
+      for (const c of suite.negative_widening_cases) rows.push(c);
+    }
+    if (rows.length > 0) {
+      html += `<table class="data"><thead><tr><th>Case</th><th>Result</th><th>Time</th><th>SMT Counterexample / Detail</th></tr></thead><tbody>`;
+      for (const c of rows) {
+        const name = c.case || c.name || c.policy || 'check';
+        const result = c.result || c.verdict || '-';
+        const isWithin = String(result).includes('within');
+        const isExceeds = String(result).includes('exceeds');
+        const pillCls = isWithin ? 'ok' : (isExceeds ? 'deny' : 'warn');
+        let ce = '-';
+        if (c.counterexample) {
+          const x = c.counterexample;
+          ce = [
+            x.domain,
+            x.field && `${x.field}: ${x.candidate} (boundary ${x.boundary})`,
+            x.ancestor_binary && `binary=${x.ancestor_binary}`,
+            x.host && `${x.host}${x.port ? ':' + x.port : ''}`,
+            x.method,
+            x.path
+          ].filter(Boolean).join(' ') || JSON.stringify(x);
+        } else if (c.reason_code || c.reason) {
+          ce = `${c.reason_code || ''}${c.reason ? ': ' + c.reason : ''}`;
+        } else if (isWithin) {
+          ce = 'Strictly contained within merger-boundary.yaml';
+        }
+        html += `<tr><td><code>${esc(name)}</code></td><td><span class="pill ${pillCls}">${esc(result)}</span></td><td>${c.duration_ms != null ? esc(c.duration_ms + ' ms') : '-'}</td><td>${esc(ce)}</td></tr>`;
+      }
+      html += `</tbody></table>`;
+    }
+    html += `<details><summary>Raw prover-suite.json</summary><pre>${esc(JSON.stringify(suite, null, 2))}</pre></details>`;
+    el.innerHTML = html;
+    return;
+  }
+
+  let html = metaBar('openshell-prover 0.1.13 Z3 SMT counterexample (prover-suite.json pending; showing verified counterexample)', 'evidence/hardened-run/prover-counterexample.json');
+  if (fallbackCe) {
+    const ce = fallbackCe.counterexample || {};
+    const detail = [ce.domain, ce.host && (ce.host + (ce.port ? ':' + ce.port : '')), ce.method, ce.path].filter(Boolean).join(' ');
+    html += `<div class="note">Full 6-case suite (<code>evidence/hardened-run/prover-suite.json</code>) is not published yet. Displaying the verified Z3 widening counterexample from <code>prover-counterexample.json</code>.</div>`;
+    html += `<table class="data">
+      <thead><tr><th>Candidate Policy</th><th>Boundary</th><th>Result</th><th>SMT Counterexample</th></tr></thead>
+      <tbody><tr>
+        <td><code>${esc(fallbackCe.inputs && fallbackCe.inputs.candidate || '06-hostile-widening-test.yaml')}</code></td>
+        <td><code>${esc(fallbackCe.inputs && fallbackCe.inputs.boundary || 'openshell/master-boundary.yaml')}</code></td>
+        <td><span class="pill deny">${esc(fallbackCe.result || 'exceeds_boundary')}</span></td>
+        <td><code>${esc(detail || JSON.stringify(ce))}</code></td>
+      </tr></tbody>
+    </table>`;
+    html += `<details open><summary>Raw prover-counterexample.json</summary><pre>${esc(JSON.stringify(fallbackCe, null, 2))}</pre></details>`;
+  } else {
+    html += `<div class="note">Z3 prover artifacts are not available in this static build yet.</div>`;
+  }
+  el.innerHTML = html;
+}
+
+function highlightPolicy(text, otherLinesSet, cls) {
+  return text.split('\n').map(line => {
+    const safe = esc(line);
+    if (otherLinesSet && !otherLinesSet.has(line) && line.trim() !== '') {
+      return `<span class="${cls}">${safe}</span>`;
+    }
+    return safe;
+  }).join('\n');
+}
+
+function renderPolicyDiff(el, beforeYaml, afterYaml) {
+  let html = metaBar('Live sovereign-merger policy before vs. after openshell sandbox provider detach', 'evidence/hardened-run/effective-merger-policy.yaml');
+  if (!beforeYaml && !afterYaml) {
+    html += `<div class="note">Effective merger policy exports are not available yet.</div>`;
+    el.innerHTML = html;
+    return;
+  }
+  const hasBeforeProvider = beforeYaml && beforeYaml.includes('_provider_github_gtc');
+  const hasAfterProvider = afterYaml && afterYaml.includes('_provider_github_gtc');
+  const afterSet = afterYaml ? new Set(afterYaml.split('\n')) : null;
+  const beforeSet = beforeYaml ? new Set(beforeYaml.split('\n')) : null;
+
+  html += `<div class="diff-grid">`;
+  html += `<div class="diff-pane">
+    <div class="diff-head"><span>Before detach: effective-merger-policy.yaml</span><span class="pill ${hasBeforeProvider ? 'ok' : 'warn'}">${hasBeforeProvider ? '_provider_github_gtc attached' : 'checked'}</span></div>
+    <pre>${beforeYaml ? highlightPolicy(beforeYaml, afterSet, 'hl-del') : 'Not available'}</pre>
+  </div>`;
+
+  if (afterYaml) {
+    html += `<div class="diff-pane">
+      <div class="diff-head"><span>After detach: post-detach-merger-policy.yaml</span><span class="pill ${hasAfterProvider ? 'deny' : 'ok'}">${hasAfterProvider ? 'still present' : '_provider_github_gtc revoked'}</span></div>
+      <pre>${highlightPolicy(afterYaml, beforeSet, 'hl-add')}</pre>
+    </div>`;
+  } else {
+    html += `<div class="diff-pane">
+      <div class="diff-head"><span>After detach: post-detach-merger-policy.yaml</span><span class="pill warn">Pending upload</span></div>
+      <div class="note">Post-detach policy export (<code>evidence/hardened-run/post-detach-merger-policy.yaml</code>) will appear here once captured from the live KVM runner, confirming removal of <code>_provider_github_gtc</code>.</div>
+    </div>`;
+  }
+  html += `</div>`;
+  el.innerHTML = html;
+}
+
+function inlineMd(text) {
+  let s = esc(text);
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => {
+    const url = /^https?:\/\//.test(href) ? href : GH_BASE + href;
+    return `<a href="${url}" target="_blank" rel="noopener">${label}</a>`;
+  });
+  return s;
+}
+
+function renderMarkdown(md) {
+  const lines = md.replace(/\r\n/g, '\n').split('\n');
+  let out = '<div class="md">';
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim() || /^---+$/.test(line.trim())) { i++; continue; }
+    if (line.startsWith('### ')) { out += `<h3>${inlineMd(line.slice(4))}</h3>`; i++; continue; }
+    if (line.startsWith('## ')) { out += `<h2>${inlineMd(line.slice(3))}</h2>`; i++; continue; }
+    if (line.startsWith('# ')) { out += `<h1>${inlineMd(line.slice(2))}</h1>`; i++; continue; }
+    if (line.trim().startsWith('|') && i + 1 < lines.length && /^\|[\s:|-]+\|/.test(lines[i + 1].trim())) {
+      const parseRow = r => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+      const headers = parseRow(line);
+      out += `<table class="data"><thead><tr>${headers.map(h => `<th>${inlineMd(h)}</th>`).join('')}</tr></thead><tbody>`;
+      i += 2;
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        const cells = parseRow(lines[i]);
+        out += `<tr>${cells.map(c => `<td>${inlineMd(c)}</td>`).join('')}</tr>`;
+        i++;
+      }
+      out += '</tbody></table>';
+      continue;
+    }
+    if (line.startsWith('- ')) {
+      out += '<ul>';
+      while (i < lines.length && lines[i].startsWith('- ')) {
+        out += `<li>${inlineMd(lines[i].slice(2))}</li>`;
+        i++;
+      }
+      out += '</ul>';
+      continue;
+    }
+    out += `<p>${inlineMd(line)}</p>`;
+    i++;
+  }
+  out += '</div>';
+  return out;
+}
+
+async function openTab(id) {
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+  const el = document.getElementById('viewer');
+  el.innerHTML = '<pre>Loading...</pre>';
+
+  if (id === 'benchmark') {
+    const [summary, corpus] = await Promise.all([
+      fetchOptional('evidence/benchmark/summary.json', true),
+      fetchOptional('evidence/benchmark/corpus_summary.json', true)
+    ]);
+    renderBenchmark(el, summary, corpus);
+    return;
+  }
+
+  if (id === 'z3-suite') {
+    const suite = await fetchOptional('evidence/hardened-run/prover-suite.json', true);
+    const fallbackCe = suite ? null : await fetchOptional('evidence/hardened-run/prover-counterexample.json', true);
+    renderZ3Suite(el, suite, fallbackCe);
+    return;
+  }
+
+  if (id === 'policy-diff') {
+    const [beforeYaml, afterYaml] = await Promise.all([
+      fetchOptional('evidence/hardened-run/effective-merger-policy.yaml', false),
+      fetchOptional('evidence/hardened-run/post-detach-merger-policy.yaml', false)
+    ]);
+    renderPolicyDiff(el, beforeYaml, afterYaml);
+    return;
+  }
+
+  if (id === 'claims') {
+    const md = await fetchOptional('CLAIMS.md', false);
+    const header = metaBar('Structured Claims & Verification Ledger (CLAIMS.md)', 'CLAIMS.md');
+    if (md) {
+      el.innerHTML = header + renderMarkdown(md);
+    } else {
+      el.innerHTML = header + '<div class="note">CLAIMS.md is not present in this static build yet. View raw on GitHub above.</div>';
+    }
+    return;
+  }
+
+  const item = FILES[id];
+  const header = metaBar(item.label, item.path);
+  if (item.image) {
+    el.innerHTML = header + `<img src="${item.path}" alt="${esc(item.label)}">`;
+    return;
+  }
+  const txt = await fetchOptional(item.path, false);
+  if (txt === null) {
+    el.innerHTML = header + `<div class="note">Artifact <code>${esc(item.path)}</code> is not present in this static build yet. View raw on GitHub above.</div>`;
+    return;
+  }
+  let formatted = txt;
+  try {
+    if (item.jsonl) {
+      formatted = txt.trim().split('\n').map(l => JSON.stringify(JSON.parse(l), null, 2)).join('\n\n---\n\n');
+    } else if (item.json) {
+      formatted = JSON.stringify(JSON.parse(txt), null, 2);
+    }
+  } catch (_) {}
+  el.innerHTML = header + '<pre></pre>';
+  el.querySelector('pre').textContent = formatted;
+}
+
+openTab('benchmark');
 </script>
 </body>
 </html>

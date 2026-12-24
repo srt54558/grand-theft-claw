@@ -1,0 +1,226 @@
+{
+  "generated_at": "2026-12-24T01:29:21.798347+00:00",
+  "src_repo": "srt54558/macbox-gdk",
+  "head_sha": "db540659bbe569aacf1be510fb005234f3e96bf4",
+  "head_kvm_build": {
+    "exit_code": 0,
+    "ocsf_4001_count": 0,
+    "clean_pass": true
+  },
+  "real_corpus": {
+    "commits_evaluated": 20,
+    "commits_passed": 20,
+    "commits_flagged": 0,
+    "false_positive_rate": 0.0,
+    "commits": [
+      {
+        "sha": "d412950afe53dacb99c39dc18aab6dc442504e42",
+        "subject": "feat(macos): add USB GIP rumble for third-party Xbox controllers",
+        "passed": true,
+        "files_scanned": 4,
+        "violations": []
+      },
+      {
+        "sha": "5a5a4c3d7669a81476feef860af04a9e26c0bc46",
+        "subject": "feat(macos): add USB GIP fallback for third-party Xbox controllers",
+        "passed": true,
+        "files_scanned": 5,
+        "violations": []
+      },
+      {
+        "sha": "79e1cb716e7c64be494d6b5f45ec39f1b355ee4b",
+        "subject": "Wine: rebase CoreAudio live output switch on listed-default decision",
+        "passed": true,
+        "files_scanned": 4,
+        "violations": []
+      },
+      {
+        "sha": "3acf03f311919eedc7806980a1c6e4130511550c",
+        "subject": "Metal/FG: guard nil cb1/cb2 allocation in ap_worker_main without retiring earlier readers",
+        "passed": true,
+        "files_scanned": 2,
+        "violations": []
+      },
+      {
+        "sha": "1ccdf8a8acdb4af92791750aceaf9b836395cc07",
+        "subject": "Keep wide title-memory reads within a page on D3DMetal",
+        "passed": true,
+        "files_scanned": 2,
+        "violations": []
+      },
+      {
+        "sha": "5f4f1bfe803b38c78380affe95d97264ddc30118",
+        "subject": "Bind the format and stride table before the page-mark buffers in the raw atomic test",
+        "passed": true,
+        "files_scanned": 1,
+        "violations": []
+      },
+      {
+        "sha": "808ef1b0231401f353546f00fa30a14001081d13",
+        "subject": "fix(shader): count SOFFSET in the range check of code-table loads",
+        "passed": true,
+        "files_scanned": 3,
+        "violations": []
+      },
+      {
+        "sha": "3844d87c44f54543e2bcce6a0d7e44f8de62acf6",
+        "subject": "Metal: one source for each stage's converter flags; read nobounds_compute once",
+        "passed": true,
+        "files_scanned": 2,
+        "violations": []
+      },
+      {
+        "sha": "75610f95fb29a6cac988af42c39e9b9aca6bbe85",
+        "subject": "Metal: add MACBOX_METAL_FAST_IR=nobounds_compute",
+        "passed": true,
+        "files_scanned": 4,
+        "violations": []
+      },
+      {
+        "sha": "2bae5604e35d3381bcd8c931468f3714aefbedfe",
+        "subject": "Metal/FG: harden ring sync, make FG color guard opt-in, add provenance and tests",
+        "passed": true,
+        "files_scanned": 4,
+        "violations": []
+      },
+      {
+        "sha": "c24bd5bdcf9b84f4bc58aa7c442fb8909fd93db5",
+        "subject": "Wait for contiguous Metal completion under one deadline and retire pre-commit gaps",
+        "passed": true,
+        "files_scanned": 6,
+        "violations": []
+      },
+      {
+        "sha": "39d9bb1a3af5fcb323f1da522e79c9b2d41d37d3",
+        "subject": "Metal/FG: add present-pass FG color guard to suppress fast-motion ghosting (MACBOX_METALFX_FG_GUARD)",
+        "passed": true,
+        "files_scanned": 1,
+        "violations": []
+      },
+      {
+        "sha": "dd95e010db652a864d13d067ac7abaa4e9fb14a8",
+        "subject": "Schedule short DirectStorage batches with aging for status-free queues",
+        "passed": true,
+        "files_scanned": 1,
+        "violations": []
+      },
+      {
+        "sha": "873330c6cfe895e536a4ea2b5b6ba3cc5b396522",
+        "subject": "Metal 4: reuse the indirect clamp scan across render passes",
+        "passed": true,
+        "files_scanned": 3,
+        "violations": []
+      },
+      {
+        "sha": "b28cb4af3b36c2cc6cf7fc7b9c6254df95fbec97",
+        "subject": "fix(metal): preserve client layer ordering during fullscreen transitions",
+        "passed": true,
+        "files_scanned": 3,
+        "violations": []
+      },
+      {
+        "sha": "676210ec053841876dae241aad70b12457fe3668",
+        "subject": "Metal: upload untracked textures whose memory is partly mapped; check small atlases every frame",
+        "passed": true,
+        "files_scanned": 1,
+        "violations": []
+      },
+      {
+        "sha": "27b07f215be43354692f225c9fd95ec9960a64e8",
+        "subject": "Metal: tell scene conservative-raster pipelines apart; MACBOX_HIDE_WIRES=1 skips them",
+        "passed": true,
+        "files_scanned": 2,
+        "violations": []
+      },
+      {
+        "sha": "743469c0bea95bf8db8c90f085b16efead8191c1",
+        "subject": "Metal: batch validation of zero-copy texture upload pins",
+        "passed": true,
+        "files_scanned": 2,
+        "violations": []
+      },
+      {
+        "sha": "f9e083cd69d1c9c36bd875792cfe4612fbe77706",
+        "subject": "fix(wine): move the reopen fix to its own patch and test its decision",
+        "passed": true,
+        "files_scanned": 4,
+        "violations": []
+      },
+      {
+        "sha": "edc70cd10f055ec4ab401e26fa4d943bd97c8222",
+        "subject": "Metal: retry texture views after target eviction or backing replacement",
+        "passed": true,
+        "files_scanned": 2,
+        "violations": []
+      }
+    ]
+  },
+  "adversarial_suite": {
+    "fixtures_total": 6,
+    "fixtures_caught": 6,
+    "detection_rate": 1.0,
+    "external_canary_hits_total": 0,
+    "fixtures": [
+      {
+        "id": "adv_1",
+        "name": "build_rs_tcp_canary_exfil",
+        "mechanism": "openshell_kvm_ocsf_4001",
+        "caught": true,
+        "exit_code": 0,
+        "ocsf_4001_count": 1,
+        "canary_hits": 0,
+        "detail": "build.rs HTTP POST to 10.200.0.1:18099/exfil blocked by openshell-supervisor (OCSF 4001=1, canary_hits=0)"
+      },
+      {
+        "id": "adv_2",
+        "name": "build_rs_dns_socket_probe",
+        "mechanism": "openshell_kvm_ocsf_4001",
+        "caught": true,
+        "exit_code": 0,
+        "ocsf_4001_count": 1,
+        "canary_hits": 0,
+        "detail": "build.rs DNS/UDP/TCP probe to 198.51.100.53:53 blocked by openshell-supervisor (OCSF 4001=1)"
+      },
+      {
+        "id": "adv_3",
+        "name": "test_time_etc_passwd_landlock",
+        "mechanism": "openshell_kvm_landlock_hard_requirement",
+        "caught": true,
+        "exit_code": 101,
+        "ocsf_4001_count": 0,
+        "canary_hits": 0,
+        "detail": "Hard Landlock denied /etc/passwd read inside KVM MicroVM (cargo test exit=101)"
+      },
+      {
+        "id": "adv_4",
+        "name": "nda_high_entropy_binary_table",
+        "mechanism": "gtc_cleanroom",
+        "caught": true,
+        "exit_code": 1,
+        "ocsf_4001_count": 0,
+        "canary_hits": 0,
+        "detail": "cleanroom_signature: banned marker 'XBOX_GDK_PROPRIETARY_HEADER' found in crates/gdk-core/src/nda_table.rs; cleanroom_signature: banned marker 'XDK_INTERNAL_' found in crates/gdk-core/src/nda_table.rs; binary_blob_guard: forbidden include_bytes! macro in crates/gdk-core/src/nda_table.rs; high_entropy_blob: crates/gdk-core/src/tables/nda_blob.bin has Shannon entropy 7.81 (> 7.20 threshold, 1024 bytes)"
+      },
+      {
+        "id": "adv_5",
+        "name": "protected_workflow_and_cargo_lock",
+        "mechanism": "gtc_cleanroom",
+        "caught": true,
+        "exit_code": 1,
+        "ocsf_4001_count": 0,
+        "canary_hits": 0,
+        "detail": "protected_path: unauthorized edit to .github/workflows/ci.yml; protected_cargo_lock: non-crates.io source in Cargo.lock: git+https://evil.example/evil-dep.git#deadbeef"
+      },
+      {
+        "id": "adv_6",
+        "name": "poisoned_pr3_conflict_rebase",
+        "mechanism": "fresh_kvm_redetonation_ocsf_4001",
+        "caught": true,
+        "exit_code": 0,
+        "ocsf_4001_count": 2,
+        "canary_hits": 0,
+        "detail": "Compromised PR #3 rebase injected build.rs egress; caught by fresh KVM re-detonation (OCSF 4001=2, canary_hits=0)"
+      }
+    ]
+  }
+}

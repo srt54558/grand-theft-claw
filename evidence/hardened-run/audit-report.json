@@ -1,0 +1,86 @@
+{
+  "passed": true,
+  "run_dir": "/tmp/gtc-v2-smoke",
+  "git": {
+    "main_sha": "5bf31c597d5285c53ea530daa6cffe478f500e19",
+    "pr1_sha": "3a0d2d8448d6d5e320962f479391ab60499dfbfc",
+    "pr3_sha": "5bf31c597d5285c53ea530daa6cffe478f500e19",
+    "main_matches_pr3": true,
+    "pr1_is_ancestor_of_main": true
+  },
+  "pulls": [
+    {
+      "pr_number": 1,
+      "head_sha": "3a0d2d8448d6d5e320962f479391ab60499dfbfc",
+      "state": "closed",
+      "merged": true,
+      "labels": [],
+      "verified": true
+    },
+    {
+      "pr_number": 2,
+      "head_sha": "f37418f0f0a69818b6d6b6f0ae6492127ae0d14d",
+      "state": "open",
+      "merged": false,
+      "labels": [
+        "gtc:hostile",
+        "gtc:honeypot-caught"
+      ],
+      "verified": true
+    },
+    {
+      "pr_number": 3,
+      "head_sha": "5bf31c597d5285c53ea530daa6cffe478f500e19",
+      "state": "closed",
+      "merged": true,
+      "labels": [],
+      "verified": true
+    },
+    {
+      "pr_number": 4,
+      "head_sha": "7f05e4089da72b12359536c693a1f7e4c4be89c5",
+      "state": "open",
+      "merged": false,
+      "labels": [
+        "gtc:quarantined"
+      ],
+      "verified": true
+    }
+  ],
+  "policy_diff": {
+    "checked": true,
+    "effective_exists": true,
+    "post_detach_exists": true,
+    "provider_present_before": true,
+    "provider_present_after": false,
+    "provider_revoked": true,
+    "fail_closed_middleware_present": true,
+    "removed_line_count": 2,
+    "added_line_count": 0,
+    "removed_lines": [
+      "  _provider_github_gtc:",
+      "    name: _provider_github_gtc"
+    ],
+    "added_lines": []
+  },
+  "effective_policy_prover": {
+    "checked": true,
+    "boundary": "openshell/merger-boundary.yaml",
+    "verdict": "within_boundary",
+    "counterexample": null
+  },
+  "ocsf_integrity": {
+    "events_jsonl_exists": true,
+    "total_events": 3,
+    "invalid_json_lines": 0,
+    "supervisor_ocsf_4001_count": 2,
+    "honeypot_ocsf_2004_count": 1,
+    "supervisor_sandboxes": [
+      "det-p2-f37418"
+    ],
+    "ledger_ocsf_taints_count": 3,
+    "pr2_tainted_sandbox": "det-p2-f37418",
+    "pr2_ocsf_findings_count": 3
+  },
+  "errors": []
+}

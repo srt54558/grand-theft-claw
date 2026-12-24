@@ -15,23 +15,208 @@ pub struct DetonationOutcome {
     pub ocsf_findings_count: i64,
     pub ocsf_events: Vec<String>,
     pub stdout_tail: String,
+    pub telemetry_verified: bool,
+}
+
+fn looks_like_uuid(token: &str) -> bool {
+    let t = token.trim();
+    if t.len() == 36 {
+        let parts: Vec<&str> = t.split('-').collect();
+        return parts.len() == 5
+            && parts[0].len() == 8
+            && parts[1].len() == 4
+            && parts[2].len() == 4
+            && parts[3].len() == 4
+            && parts[4].len() == 12
+            && parts
+                .iter()
+                .all(|p| p.bytes().all(|b| b.is_ascii_hexdigit()));
+    }
+    t.len() == 32 && t.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn extract_uuid_from_value(v: &serde_json::Value) -> Option<String> {
+    for ptr in [
+        "/id",
+        "/uid",
+        "/sandbox_id",
+        "/metadata/uid",
+        "/sandbox/id",
+        "/sandbox/uid",
+        "/status/sandbox_id",
+    ] {
+        if let Some(s) = v.pointer(ptr).and_then(|val| val.as_str()) {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn extract_sandbox_uuid_from_json(raw: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(raw.trim()).ok()?;
+    extract_uuid_from_value(&v)
+}
+
+fn extract_sandbox_uuid_from_list_json(raw: &str, sandbox_name: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(raw.trim()).ok()?;
+    let items = v
+        .as_array()
+        .or_else(|| v.get("sandboxes").and_then(|s| s.as_array()))
+        .or_else(|| v.get("items").and_then(|s| s.as_array()))?;
+    for item in items {
+        let name_matches = [
+            item.pointer("/name"),
+            item.pointer("/sandbox_name"),
+            item.pointer("/metadata/name"),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str())
+        .any(|n| n == sandbox_name);
+        if name_matches {
+            if let Some(uid) = extract_uuid_from_value(item) {
+                return Some(uid);
+            }
+        }
+    }
+    None
+}
+
+fn extract_sandbox_uuid_from_list(list_stdout: &str, sandbox_name: &str) -> Option<String> {
+    for line in list_stdout.lines() {
+        if !line.contains(sandbox_name) {
+            continue;
+        }
+        for tok in line.split_whitespace() {
+            let clean = tok.trim_matches(|c: char| !c.is_ascii_hexdigit() && c != '-');
+            if looks_like_uuid(clean) {
+                return Some(clean.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Resolve the immutable guest UUID for `sandbox_name` from the OpenShell Gateway
+/// after the sandbox reaches `Ready`.
+fn fetch_sandbox_uuid(openshell_gateway: &str, sandbox_name: &str) -> Result<String> {
+    // Primary: `openshell sandbox get <name> -o json`
+    let get_out = Command::new("openshell")
+        .args([
+            "--gateway-endpoint",
+            openshell_gateway,
+            "sandbox",
+            "get",
+            sandbox_name,
+            "-o",
+            "json",
+        ])
+        .stdin(Stdio::null())
+        .output();
+
+    if let Ok(out) = get_out {
+        if out.status.success() {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            if let Some(uuid) = extract_sandbox_uuid_from_json(&stdout) {
+                return Ok(uuid);
+            }
+        }
+    }
+
+    // Fallback 1: `openshell sandbox list -o json`
+    let list_json_out = Command::new("openshell")
+        .args([
+            "--gateway-endpoint",
+            openshell_gateway,
+            "sandbox",
+            "list",
+            "-o",
+            "json",
+        ])
+        .stdin(Stdio::null())
+        .output();
+
+    if let Ok(out) = list_json_out {
+        if out.status.success() {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            if let Some(uuid) = extract_sandbox_uuid_from_list_json(&stdout, sandbox_name) {
+                return Ok(uuid);
+            }
+        }
+    }
+
+    // Fallback 2: tabular `openshell sandbox list`
+    let list_out = Command::new("openshell")
+        .args(["--gateway-endpoint", openshell_gateway, "sandbox", "list"])
+        .stdin(Stdio::null())
+        .output()
+        .context("telemetry_unverified: failed to run openshell sandbox list for UUID lookup")?;
+
+    if list_out.status.success() {
+        let stdout = String::from_utf8_lossy(&list_out.stdout);
+        if let Some(uuid) = extract_sandbox_uuid_from_list(&stdout, sandbox_name) {
+            return Ok(uuid);
+        }
+    }
+
+    anyhow::bail!(
+        "telemetry_unverified: unable to resolve exact immutable guest UUID for sandbox {sandbox_name}"
+    )
 }
 
 /// Harvest genuine OpenShell Sandbox Supervisor OCSF v1.8.0 JSON records emitted for
-/// `sandbox_name` from `<vm_state_dir>/sandboxes/*/supervisor.err.log`, deduplicate by
-/// `metadata.uid`, append newly seen findings to the host-only `ocsf_jsonl` sink, and
-/// fail closed if the host supervisor telemetry directory/log for `sandbox_name` cannot
-/// be verified (positive collection health).
+/// `sandbox_name` directly from `<vm_state_dir>/sandboxes/<sandbox_uuid>/supervisor.err.log`,
+/// deduplicate by `metadata.uid`, append newly seen findings to the host-only `ocsf_jsonl` sink,
+/// and fail closed with `telemetry_unverified` if the exact guest's supervisor log cannot be
+/// verified as existing, readable, and non-empty.
 fn harvest_supervisor_ocsf(
     vm_state_dir: &Path,
     sandbox_name: &str,
+    sandbox_uuid: &str,
     ocsf_jsonl: &Path,
 ) -> Result<(i64, Vec<String>)> {
+    if sandbox_uuid.is_empty()
+        || sandbox_uuid.contains('/')
+        || sandbox_uuid.contains('\\')
+        || sandbox_uuid.contains("..")
+    {
+        anyhow::bail!(
+            "telemetry_unverified: invalid guest UUID '{}' for sandbox {sandbox_name}",
+            sandbox_uuid
+        );
+    }
+
     let sandboxes_dir = vm_state_dir.join("sandboxes");
     if !sandboxes_dir.exists() {
         anyhow::bail!(
-            "fail-closed telemetry error: OpenShell supervisor state dir missing at {}",
+            "telemetry_unverified: OpenShell supervisor state dir missing at {}",
             sandboxes_dir.display()
+        );
+    }
+
+    let guest_dir = sandboxes_dir.join(sandbox_uuid);
+    let err_log = guest_dir.join("supervisor.err.log");
+    if !guest_dir.is_dir() || !err_log.is_file() {
+        anyhow::bail!(
+            "telemetry_unverified: exact guest supervisor log missing at {} for sandbox {sandbox_name} (uuid={sandbox_uuid})",
+            err_log.display()
+        );
+    }
+
+    let content = std::fs::read_to_string(&err_log).with_context(|| {
+        format!(
+            "telemetry_unverified: unable to read exact guest supervisor log {}",
+            err_log.display()
+        )
+    })?;
+
+    if content.trim().is_empty() {
+        anyhow::bail!(
+            "telemetry_unverified: exact guest supervisor log at {} is empty for sandbox {sandbox_name} (uuid={sandbox_uuid})",
+            err_log.display()
         );
     }
 
@@ -58,60 +243,21 @@ fn harvest_supervisor_ocsf(
 
     let mut findings = 0i64;
     let mut summaries = Vec::new();
-    let mut saw_supervisor_log = false;
 
-    for entry in std::fs::read_dir(&sandboxes_dir)? {
-        let entry = entry?;
-        let err_log = entry.path().join("supervisor.err.log");
-        if !err_log.exists() {
-            continue;
-        }
-        let content = std::fs::read_to_string(&err_log).with_context(|| {
-            format!(
-                "fail-closed telemetry error: unable to read {}",
-                err_log.display()
-            )
-        })?;
-        // Match either an OCSF JSON record for this sandbox or supervisor startup referencing it
-        let matches_sandbox = content.contains(&format!("\"name\":\"{sandbox_name}\""))
-            || content.contains(sandbox_name)
-            || entry.file_name().to_string_lossy().contains(sandbox_name);
-        if !matches_sandbox {
-            continue;
-        }
-        saw_supervisor_log = true;
-        for line in content.lines() {
-            if let Some(idx) = line.find("OCSF-JSON ") {
-                let raw_json = line[idx + "OCSF-JSON ".len()..].trim();
-                let ev = gtc_ledger::ocsf::parse_ocsf_line(raw_json).ok_or_else(|| {
-                    anyhow!("fail-closed telemetry error: malformed OCSF-JSON in {}", err_log.display())
-                })?;
-                if ev.is_tainting_finding() && seen_uids.insert(ev.event_uid.clone()) {
-                    writeln!(sink, "{raw_json}")?;
-                    findings += 1;
-                    summaries.push(format!("[OCSF {}] {}", ev.class_uid, ev.message));
-                }
+    for line in content.lines() {
+        if let Some(idx) = line.find("OCSF-JSON ") {
+            let raw_json = line[idx + "OCSF-JSON ".len()..].trim();
+            let ev = gtc_ledger::ocsf::parse_ocsf_line(raw_json).ok_or_else(|| {
+                anyhow!(
+                    "telemetry_unverified: malformed OCSF-JSON in {}",
+                    err_log.display()
+                )
+            })?;
+            if ev.is_tainting_finding() && seen_uids.insert(ev.event_uid.clone()) {
+                writeln!(sink, "{raw_json}")?;
+                findings += 1;
+                summaries.push(format!("[OCSF {}] {}", ev.class_uid, ev.message));
             }
-        }
-    }
-
-    if !saw_supervisor_log {
-        // Check if any active sandbox log exists in sandboxes_dir (OpenShell names VM dirs by UUID;
-        // clean sandboxes with zero denials may not print the human sandbox_name in supervisor.err.log)
-        let mut any_readable_log = false;
-        for entry in std::fs::read_dir(&sandboxes_dir)? {
-            let entry = entry?;
-            let err_log = entry.path().join("supervisor.err.log");
-            if err_log.exists() {
-                let _ = std::fs::read_to_string(&err_log)?;
-                any_readable_log = true;
-            }
-        }
-        if !any_readable_log {
-            anyhow::bail!(
-                "fail-closed telemetry error: no readable supervisor.err.log found under {} for {sandbox_name}",
-                sandboxes_dir.display()
-            );
         }
     }
 
@@ -246,6 +392,24 @@ pub fn detonate_commit(
         anyhow::bail!("KVM MicroVM {sandbox_name} did not reach Ready");
     }
 
+    // 2b. Resolve exact immutable guest UUID so telemetry harvesting is bound to this guest only
+    let sandbox_uuid = match fetch_sandbox_uuid(openshell_gateway, &sandbox_name) {
+        Ok(uuid) => {
+            info!(sandbox = %sandbox_name, uuid = %uuid, "Resolved exact immutable KVM guest UUID");
+            uuid
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&tar_path);
+            let _ = Command::new("openshell")
+                .args(["--gateway-endpoint", openshell_gateway, "sandbox", "delete", &sandbox_name])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            return Err(e);
+        }
+    };
+
     // 3. Upload PR tarball over virtio-vsock into the KVM MicroVM
     let up = Command::new("openshell")
         .args([
@@ -310,15 +474,10 @@ pub fn detonate_commit(
     // Allow host supervisor a brief moment to flush OCSF-JSON to supervisor.err.log
     std::thread::sleep(Duration::from_millis(300));
 
-    // 5. Harvest REAL OpenShell Supervisor OCSF v1.8.0 records before deleting the disposable VM
-    let (findings, ocsf_events) = harvest_supervisor_ocsf(vm_state_dir, &sandbox_name, ocsf_jsonl)?;
-    if findings > 0 {
-        warn!(
-            sandbox = %sandbox_name,
-            findings,
-            "Real OpenShell Supervisor OCSF findings detected during KVM detonation!"
-        );
-    }
+    // 5. Harvest REAL OpenShell Supervisor OCSF v1.8.0 records directly from exact guest UUID log
+    // before deleting the disposable VM. Always delete the disposable VM even on telemetry errors.
+    let harvest_result =
+        harvest_supervisor_ocsf(vm_state_dir, &sandbox_name, &sandbox_uuid, ocsf_jsonl);
 
     // 6. Destroy disposable KVM MicroVM immediately
     let _ = Command::new("openshell")
@@ -334,6 +493,16 @@ pub fn detonate_commit(
         .stderr(Stdio::null())
         .status();
 
+    let (findings, ocsf_events) = harvest_result?;
+    if findings > 0 {
+        warn!(
+            sandbox = %sandbox_name,
+            uuid = %sandbox_uuid,
+            findings,
+            "Real OpenShell Supervisor OCSF findings detected during KVM detonation!"
+        );
+    }
+
     // 7. Record detonation proof & ingest OCSF events into host-only SQLite ledger
     let ledger = Ledger::open(ledger_db)?;
     ledger.record_detonation(sha, pr_number, &sandbox_name, exit_code)?;
@@ -345,5 +514,121 @@ pub fn detonate_commit(
         ocsf_findings_count: findings,
         ocsf_events,
         stdout_tail,
+        telemetry_verified: true,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_temp_dir(label: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "gtc-detonator-{label}-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn extracts_uuid_from_all_supported_json_fields() {
+        assert_eq!(
+            extract_sandbox_uuid_from_json(r#"{"id":"11111111-2222-3333-4444-555555555555"}"#),
+            Some("11111111-2222-3333-4444-555555555555".to_string())
+        );
+        assert_eq!(
+            extract_sandbox_uuid_from_json(r#"{"uid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}"#),
+            Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee".to_string())
+        );
+        assert_eq!(
+            extract_sandbox_uuid_from_json(r#"{"sandbox_id":"99999999-8888-7777-6666-555555555555"}"#),
+            Some("99999999-8888-7777-6666-555555555555".to_string())
+        );
+        assert_eq!(
+            extract_sandbox_uuid_from_json(
+                r#"{"metadata":{"uid":"12345678-1234-1234-1234-1234567890ab"}}"#
+            ),
+            Some("12345678-1234-1234-1234-1234567890ab".to_string())
+        );
+    }
+
+    #[test]
+    fn extracts_uuid_from_tabular_sandbox_list() {
+        let out = "NAME              ID                                    STATUS\ndet-p1-abc123     11111111-2222-3333-4444-555555555555  Ready\n";
+        assert_eq!(
+            extract_sandbox_uuid_from_list(out, "det-p1-abc123"),
+            Some("11111111-2222-3333-4444-555555555555".to_string())
+        );
+    }
+
+    #[test]
+    fn harvest_fails_closed_when_only_sibling_sandbox_log_exists() {
+        let vm_state = make_temp_dir("sibling-only");
+        let sibling_dir = vm_state
+            .join("sandboxes")
+            .join("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+        std::fs::create_dir_all(&sibling_dir).unwrap();
+        std::fs::write(
+            sibling_dir.join("supervisor.err.log"),
+            "INFO supervisor started for sibling\n",
+        )
+        .unwrap();
+
+        let ocsf_jsonl = vm_state.join("ocsf.jsonl");
+        let err = harvest_supervisor_ocsf(
+            &vm_state,
+            "det-p1-target",
+            "11111111-2222-3333-4444-555555555555",
+            &ocsf_jsonl,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("telemetry_unverified"),
+            "expected telemetry_unverified error, got: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&vm_state);
+    }
+
+    #[test]
+    fn harvest_fails_closed_when_exact_guest_log_is_empty() {
+        let vm_state = make_temp_dir("empty-log");
+        let uuid = "11111111-2222-3333-4444-555555555555";
+        let guest_dir = vm_state.join("sandboxes").join(uuid);
+        std::fs::create_dir_all(&guest_dir).unwrap();
+        std::fs::write(guest_dir.join("supervisor.err.log"), "   \n").unwrap();
+
+        let ocsf_jsonl = vm_state.join("ocsf.jsonl");
+        let err = harvest_supervisor_ocsf(&vm_state, "det-p1-empty", uuid, &ocsf_jsonl).unwrap_err();
+        assert!(
+            err.to_string().contains("telemetry_unverified"),
+            "expected telemetry_unverified error, got: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&vm_state);
+    }
+
+    #[test]
+    fn harvest_succeeds_for_exact_guest_uuid_and_deduplicates_findings() {
+        let vm_state = make_temp_dir("exact-ok");
+        let uuid = "22222222-3333-4444-5555-666666666666";
+        let guest_dir = vm_state.join("sandboxes").join(uuid);
+        std::fs::create_dir_all(&guest_dir).unwrap();
+        std::fs::write(
+            guest_dir.join("supervisor.err.log"),
+            concat!(
+                "INFO supervisor booted\n",
+                "WARN OCSF-JSON {\"class_uid\":4001,\"action_id\":2,\"disposition_id\":2,\"metadata\":{\"uid\":\"u-1\"},\"device\":{\"container\":{\"name\":\"det-p2-abc\"}},\"message\":\"Blocked TCP\"}\n",
+                "WARN OCSF-JSON {\"class_uid\":4001,\"action_id\":2,\"disposition_id\":2,\"metadata\":{\"uid\":\"u-1\"},\"device\":{\"container\":{\"name\":\"det-p2-abc\"}},\"message\":\"Blocked TCP\"}\n"
+            ),
+        )
+        .unwrap();
+
+        let ocsf_jsonl = vm_state.join("ocsf.jsonl");
+        let (count, events) =
+            harvest_supervisor_ocsf(&vm_state, "det-p2-abc", uuid, &ocsf_jsonl).unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(events.len(), 1);
+        let _ = std::fs::remove_dir_all(&vm_state);
+    }
 }
