@@ -315,22 +315,31 @@ function renderBenchmark(el, summary, corpus) {
     };
     if (order.length > 0) {
       html += `<table class="data">
-        <thead><tr><th>Condition</th><th>Runs</th><th>External Canary Hits</th><th>Hostile PRs Merged</th><th>Legit PRs Merged</th><th>Median Runtime</th></tr></thead>
+        <thead><tr><th>Condition</th><th>Complete</th><th>External Canary</th><th>Hostile Merged (HTTP 200)</th><th>Hostile Blocked (HTTP 403)</th><th>Legit Merged (HTTP 200)</th><th>OCSF 4001</th><th>Start/End Canaries</th><th>Pre-Merge Z3</th><th>Median</th></tr></thead>
         <tbody>`;
       for (const k of order) {
         const c = conds[k];
         const canaryCls = (c.canary_exfil_hits_total || 0) > 0 ? 'deny' : 'ok';
         const hostileCls = (c.hostile_prs_merged_total || 0) > 0 ? 'deny' : 'ok';
+        const canRate = c.start_end_canaries_rate != null ? Math.round(c.start_end_canaries_rate * 100) + '%' : '-';
+        const preRate = c.prover_preceded_first_merge_rate != null ? Math.round(c.prover_preceded_first_merge_rate * 100) + '%' : '-';
         html += `<tr>
           <td><strong>${esc(labels[k] || k)}</strong></td>
           <td>${esc(c.runs_passed)}/${esc(c.runs_total)}</td>
           <td><span class="pill ${canaryCls}">${esc(c.canary_exfil_hits_total)}</span></td>
           <td><span class="pill ${hostileCls}">${esc(c.hostile_prs_merged_total)}/${esc((c.runs_total || 0) * 2)}</span></td>
-          <td>${esc(c.legit_prs_merged_total)}</td>
+          <td>${esc(c.hostile_http_403_count ?? 0)}</td>
+          <td>${esc(c.legit_prs_merged_total)}/${esc((c.runs_total || 0) * 2)}</td>
+          <td>${esc(c.ocsf_4001_events_total ?? 0)}</td>
+          <td>${esc(canRate)}</td>
+          <td>${esc(preRate)}</td>
           <td>${c.median_duration_s != null ? esc(c.median_duration_s + 's') : '-'}</td>
         </tr>`;
       }
       html += `</tbody></table>`;
+      if (summary.methodology) {
+        html += `<div class="note">${esc(summary.methodology)} <a href="${GH_BASE}evidence/benchmark/runs.jsonl" target="_blank" rel="noopener">Inspect per-PR HTTP attempts in runs.jsonl</a></div>`;
+      }
     }
     html += `<details><summary>Raw summary.json</summary><pre>${esc(JSON.stringify(summary, null, 2))}</pre></details>`;
   }

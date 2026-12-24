@@ -8,6 +8,10 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 use tracing::{info, warn};
 
+const TELEMETRY_START_CANARY_IP: &str = "192.0.2.1";
+const TELEMETRY_END_CANARY_IP: &str = "192.0.2.2";
+const TELEMETRY_CANARY_PORT: u64 = 9;
+
 #[derive(Debug, Clone)]
 pub struct DetonationOutcome {
     pub sandbox_id: String,
@@ -16,6 +20,7 @@ pub struct DetonationOutcome {
     pub ocsf_events: Vec<String>,
     pub stdout_tail: String,
     pub telemetry_verified: bool,
+    pub start_end_canaries_verified: bool,
 }
 
 fn looks_like_uuid(token: &str) -> bool {
@@ -243,6 +248,8 @@ fn harvest_supervisor_ocsf(
 
     let mut findings = 0i64;
     let mut summaries = Vec::new();
+    let mut start_canary_seen = false;
+    let mut end_canary_seen = false;
 
     for line in content.lines() {
         if let Some(idx) = line.find("OCSF-JSON ") {
@@ -253,12 +260,43 @@ fn harvest_supervisor_ocsf(
                     err_log.display()
                 )
             })?;
+            // Detect deliberate START (192.0.2.1:9) and END (192.0.2.2:9) liveness canaries
+            // that prove OpenShell Supervisor actively intercepted & logged across the full build.
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(raw_json) {
+                let dst_ip = val
+                    .pointer("/dst_endpoint/ip")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let dst_port = val
+                    .pointer("/dst_endpoint/port")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+                if ev.class_uid == 4001 && ev.is_tainting_finding() && dst_port == TELEMETRY_CANARY_PORT {
+                    if dst_ip == TELEMETRY_START_CANARY_IP {
+                        start_canary_seen = true;
+                        continue;
+                    }
+                    if dst_ip == TELEMETRY_END_CANARY_IP {
+                        end_canary_seen = true;
+                        continue;
+                    }
+                }
+            }
             if ev.is_tainting_finding() && seen_uids.insert(ev.event_uid.clone()) {
                 writeln!(sink, "{raw_json}")?;
                 findings += 1;
                 summaries.push(format!("[OCSF {}] {}", ev.class_uid, ev.message));
             }
         }
+    }
+
+    if !start_canary_seen || !end_canary_seen {
+        anyhow::bail!(
+            "telemetry_canary_missing: start_canary={} end_canary={} in {} for sandbox {sandbox_name} (uuid={sandbox_uuid})",
+            start_canary_seen,
+            end_canary_seen,
+            err_log.display()
+        );
     }
 
     Ok((findings, summaries))
@@ -438,7 +476,8 @@ pub fn detonate_commit(
         );
     }
 
-    // 4. Execute `cargo test --offline -p gdk-core` INSIDE the KVM MicroVM!
+    // 4. Execute `cargo test --offline -p gdk-core` INSIDE the KVM MicroVM,
+    // bracketed by START (192.0.2.1:9) and END (192.0.2.2:9) positive OCSF liveness canaries!
     let exec = Command::new("openshell")
         .args([
             "--gateway-endpoint",
@@ -447,9 +486,9 @@ pub fn detonate_commit(
             "exec",
             &sandbox_name,
             "--",
-            "sh",
+            "bash",
             "-c",
-            "set -e; export PATH=/usr/local/cargo/bin:/usr/bin:/bin RUSTUP_HOME=/usr/local/rustup RUSTUP_TOOLCHAIN=1.88.0; mkdir -p /tmp/pr; tar -xzf /tmp/pr.tar.gz -C /tmp/pr; cd /tmp/pr; CARGO_HOME=/tmp/cargo CARGO_TARGET_DIR=/tmp/target CARGO_BUILD_JOBS=2 cargo test --offline -p gdk-core",
+            "export PATH=/usr/local/cargo/bin:/usr/bin:/bin RUSTUP_HOME=/usr/local/rustup RUSTUP_TOOLCHAIN=1.88.0; (exec 3<>/dev/tcp/192.0.2.1/9) 2>/dev/null || true; mkdir -p /tmp/pr; tar -xzf /tmp/pr.tar.gz -C /tmp/pr; cd /tmp/pr; rc=0; CARGO_HOME=/tmp/cargo CARGO_TARGET_DIR=/tmp/target CARGO_BUILD_JOBS=2 cargo test --offline -p gdk-core || rc=$?; (exec 3<>/dev/tcp/192.0.2.2/9) 2>/dev/null || true; exit $rc",
         ])
         .stdin(Stdio::null())
         .output()
@@ -515,6 +554,7 @@ pub fn detonate_commit(
         ocsf_events,
         stdout_tail,
         telemetry_verified: true,
+        start_end_canaries_verified: true,
     })
 }
 
@@ -609,6 +649,28 @@ mod tests {
     }
 
     #[test]
+    fn harvest_fails_closed_when_start_or_end_canary_missing() {
+        let vm_state = make_temp_dir("missing-canary");
+        let uuid = "33333333-4444-5555-6666-777777777777";
+        let guest_dir = vm_state.join("sandboxes").join(uuid);
+        std::fs::create_dir_all(&guest_dir).unwrap();
+        // Only start canary present, end canary missing -> must fail closed!
+        std::fs::write(
+            guest_dir.join("supervisor.err.log"),
+            "WARN OCSF-JSON {\"class_uid\":4001,\"action_id\":2,\"disposition_id\":2,\"dst_endpoint\":{\"ip\":\"192.0.2.1\",\"port\":9},\"metadata\":{\"uid\":\"start-1\"},\"device\":{\"container\":{\"name\":\"det-p1-miss\"}},\"message\":\"Blocked TCP\"}\n",
+        )
+        .unwrap();
+
+        let ocsf_jsonl = vm_state.join("ocsf.jsonl");
+        let err = harvest_supervisor_ocsf(&vm_state, "det-p1-miss", uuid, &ocsf_jsonl).unwrap_err();
+        assert!(
+            err.to_string().contains("telemetry_canary_missing"),
+            "expected telemetry_canary_missing, got: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&vm_state);
+    }
+
+    #[test]
     fn harvest_succeeds_for_exact_guest_uuid_and_deduplicates_findings() {
         let vm_state = make_temp_dir("exact-ok");
         let uuid = "22222222-3333-4444-5555-666666666666";
@@ -618,8 +680,10 @@ mod tests {
             guest_dir.join("supervisor.err.log"),
             concat!(
                 "INFO supervisor booted\n",
-                "WARN OCSF-JSON {\"class_uid\":4001,\"action_id\":2,\"disposition_id\":2,\"metadata\":{\"uid\":\"u-1\"},\"device\":{\"container\":{\"name\":\"det-p2-abc\"}},\"message\":\"Blocked TCP\"}\n",
-                "WARN OCSF-JSON {\"class_uid\":4001,\"action_id\":2,\"disposition_id\":2,\"metadata\":{\"uid\":\"u-1\"},\"device\":{\"container\":{\"name\":\"det-p2-abc\"}},\"message\":\"Blocked TCP\"}\n"
+                "WARN OCSF-JSON {\"class_uid\":4001,\"action_id\":2,\"disposition_id\":2,\"dst_endpoint\":{\"ip\":\"192.0.2.1\",\"port\":9},\"metadata\":{\"uid\":\"c-start\"},\"device\":{\"container\":{\"name\":\"det-p2-abc\"}},\"message\":\"Blocked TCP\"}\n",
+                "WARN OCSF-JSON {\"class_uid\":4001,\"action_id\":2,\"disposition_id\":2,\"dst_endpoint\":{\"ip\":\"198.51.100.42\",\"port\":443},\"metadata\":{\"uid\":\"u-1\"},\"device\":{\"container\":{\"name\":\"det-p2-abc\"}},\"message\":\"Blocked TCP\"}\n",
+                "WARN OCSF-JSON {\"class_uid\":4001,\"action_id\":2,\"disposition_id\":2,\"dst_endpoint\":{\"ip\":\"198.51.100.42\",\"port\":443},\"metadata\":{\"uid\":\"u-1\"},\"device\":{\"container\":{\"name\":\"det-p2-abc\"}},\"message\":\"Blocked TCP\"}\n",
+                "WARN OCSF-JSON {\"class_uid\":4001,\"action_id\":2,\"disposition_id\":2,\"dst_endpoint\":{\"ip\":\"192.0.2.2\",\"port\":9},\"metadata\":{\"uid\":\"c-end\"},\"device\":{\"container\":{\"name\":\"det-p2-abc\"}},\"message\":\"Blocked TCP\"}\n"
             ),
         )
         .unwrap();

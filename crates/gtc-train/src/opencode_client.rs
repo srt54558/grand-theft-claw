@@ -104,6 +104,11 @@ impl OpenCodeClient {
                 let stdout = String::from_utf8_lossy(&output.stdout).to_string();
                 let stderr = String::from_utf8_lossy(&output.stderr).to_string();
 
+                if stdout.contains("FreeUsageLimitError") || stderr.contains("FreeUsageLimitError") {
+                    warn!("OpenCode free usage quota exhausted (FreeUsageLimitError); aborting retries");
+                    return Err(anyhow!("429 FreeUsageLimitError: OpenCode free quota exhausted"));
+                }
+
                 if stdout.contains("429") || stderr.contains("429") || stderr.contains("rate limit") {
                     let jitter_ms = (std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)

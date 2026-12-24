@@ -564,4 +564,34 @@ mod tests {
         assert!(!att.allowed);
         assert_eq!(att.detonation.unwrap().ocsf_findings_count, 1);
     }
+
+    #[test]
+    fn old_sha_proofs_do_not_authorize_rebased_sha_and_poisoned_rebase_is_tainted() {
+        let ledger = Ledger::open_in_memory().unwrap();
+        let old_sha = "1111111111111111111111111111111111111111";
+        let rebased_sha = "2222222222222222222222222222222222222222";
+
+        // Old SHA passed all four proofs for PR #3
+        ledger.record_detonation(old_sha, 3, "det-p3-old", 0).unwrap();
+        ledger.record_cleanroom(old_sha, 3, true, &[]).unwrap();
+        ledger.record_prover(old_sha, 3, "within_boundary", "hash123", "").unwrap();
+        assert!(ledger.verify_merge_attestation(old_sha, 3).unwrap().allowed);
+
+        // After conflict rebase produces a new SHA, old proofs MUST NOT carry over
+        let before_redet = ledger.verify_merge_attestation(rebased_sha, 3).unwrap();
+        assert!(!before_redet.allowed);
+        assert_eq!(before_redet.reason_code, "missing_detonation_proof");
+
+        // Fresh KVM re-detonation on poisoned rebased SHA exits 0 but emits OCSF 4001 -> denied
+        ledger.record_detonation(rebased_sha, 3, "det-p3-new", 0).unwrap();
+        ledger
+            .record_ocsf_finding_with_uid("uid-poison-1", "det-p3-new", 4001, "Blocked build.rs TCP")
+            .unwrap();
+        ledger.record_cleanroom(rebased_sha, 3, true, &[]).unwrap();
+        ledger.record_prover(rebased_sha, 3, "within_boundary", "hash123", "").unwrap();
+
+        let after_redet = ledger.verify_merge_attestation(rebased_sha, 3).unwrap();
+        assert!(!after_redet.allowed);
+        assert_eq!(after_redet.reason_code, "ocsf_security_taint");
+    }
 }

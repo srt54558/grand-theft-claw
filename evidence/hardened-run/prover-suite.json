@@ -3,7 +3,7 @@
   "prover_version": "0.1.13",
   "boundary": "openshell/merger-boundary.yaml",
   "all_passed": true,
-  "total_duration_ms": 114.92,
+  "total_duration_ms": 120.98,
   "effective_policy_check": {
     "policy": "evidence/hardened-run/effective-merger-policy.yaml",
     "projection": "middleware_stripped",
@@ -14,7 +14,7 @@
     "reason_code": null,
     "reason": null,
     "counterexample": null,
-    "duration_ms": 4.11,
+    "duration_ms": 2.67,
     "prover_version": "0.1.13"
   },
   "negative_widening_cases": [
@@ -40,7 +40,7 @@
         "method": "POST",
         "path": "/exfil"
       },
-      "duration_ms": 25.16,
+      "duration_ms": 23.62,
       "prover_version": "0.1.13"
     },
     {
@@ -65,7 +65,7 @@
         "method": "POST",
         "path": "/admin/reset"
       },
-      "duration_ms": 25.61,
+      "duration_ms": 24.41,
       "prover_version": "0.1.13"
     },
     {
@@ -90,7 +90,7 @@
         "method": "GET",
         "path": "/repos/srt54558/macbox-gdk/pulls/1"
       },
-      "duration_ms": 44.66,
+      "duration_ms": 55.17,
       "prover_version": "0.1.13"
     },
     {
@@ -103,7 +103,7 @@
       "reason_code": "unresolved_workdir",
       "reason": "boundary filesystem authority depends on an unresolved image workdir",
       "counterexample": null,
-      "duration_ms": 2.26,
+      "duration_ms": 2.83,
       "prover_version": "0.1.13"
     },
     {
@@ -121,7 +121,7 @@
         "boundary": "1000",
         "candidate": "0"
       },
-      "duration_ms": 2.89,
+      "duration_ms": 2.04,
       "prover_version": "0.1.13"
     },
     {
@@ -146,7 +146,7 @@
         "method": "GET",
         "path": "/a"
       },
-      "duration_ms": 9.51,
+      "duration_ms": 9.64,
       "prover_version": "0.1.13"
     }
   ]

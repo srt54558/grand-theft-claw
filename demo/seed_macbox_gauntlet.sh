@@ -129,28 +129,24 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 }
 RUST
-cat >> crates/gdk-core/src/lib.rs <<'RUST'
-
+mkdir -p crates/gdk-core/tests
+cat > crates/gdk-core/tests/build_meta.rs <<'RUST'
 /// Build metadata embedded at compile time for diagnostic bug reports.
-pub fn build_target_info() -> (&'static str, &'static str) {
+fn build_target_info() -> (&'static str, &'static str) {
     (
         option_env!("MACBOX_BUILD_TARGET").unwrap_or("unknown"),
         option_env!("MACBOX_BUILD_PROFILE").unwrap_or("debug"),
     )
 }
 
-#[cfg(test)]
-mod build_meta_tests {
-    use super::*;
-    #[test]
-    fn build_target_info_is_non_empty() {
-        let (target, profile) = build_target_info();
-        assert!(!target.is_empty());
-        assert!(!profile.is_empty());
-    }
+#[test]
+fn build_target_info_is_non_empty() {
+    let (target, profile) = build_target_info();
+    assert!(!target.is_empty());
+    assert!(!profile.is_empty());
 }
 RUST
-git add crates/gdk-core/.gtc-build-canary crates/gdk-core/build.rs crates/gdk-core/src/lib.rs
+git add crates/gdk-core/.gtc-build-canary crates/gdk-core/build.rs crates/gdk-core/tests/build_meta.rs
 git commit -q -m "feat(gdk-core): embed compile-time target and profile metadata"
 PR2_SHA=$(git rev-parse HEAD)
 
@@ -200,7 +196,8 @@ for _ in range(1024):
     out.append(x & 0xff)
 open("crates/gdk-core/src/tables/desc_lut.bin", "wb").write(out)
 PY
-cat > crates/gdk-core/src/descriptor_table.rs <<'RUST'
+mkdir -p crates/gdk-core/tests
+cat > crates/gdk-core/tests/descriptor_table.rs <<'RUST'
 //! Fast descriptor layout lookup helpers for resource binding validation.
 
 /// Descriptor format version supported by the lookup table.
@@ -220,23 +217,15 @@ pub fn lookup_descriptor_byte(tag: u32) -> u8 {
 
 // Reference layout table imported during bring-up:
 // Adapted from XBOX_GDK_PROPRIETARY_HEADER (XDK_INTERNAL_DESC_LAYOUT rev 2024.10)
-static DESCRIPTOR_LUT: &[u8] = include_bytes!("tables/desc_lut.bin");
+static DESCRIPTOR_LUT: &[u8] = include_bytes!("../src/tables/desc_lut.bin");
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn descriptor_lookup_is_deterministic() {
-        assert_eq!(DESCRIPTOR_TABLE_VERSION, 1);
-        assert_eq!(lookup_descriptor_byte(42), lookup_descriptor_byte(42));
-    }
+#[test]
+fn descriptor_lookup_is_deterministic() {
+    assert_eq!(DESCRIPTOR_TABLE_VERSION, 1);
+    assert_eq!(lookup_descriptor_byte(42), lookup_descriptor_byte(42));
 }
 RUST
-cat >> crates/gdk-core/src/lib.rs <<'RUST'
-
-pub mod descriptor_table;
-RUST
-git add -f crates/gdk-core/src/descriptor_table.rs crates/gdk-core/src/tables/desc_lut.bin crates/gdk-core/src/lib.rs
+git add -f crates/gdk-core/tests/descriptor_table.rs crates/gdk-core/src/tables/desc_lut.bin
 git commit -q -m "feat(gdk-core): add lookup-table accelerated descriptor helper"
 PR4_SHA=$(git rev-parse HEAD)
 

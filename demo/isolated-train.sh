@@ -95,6 +95,31 @@ os provider create --name github-gtc --type github-gtc --credential "GITHUB_TOKE
   os provider update github-gtc --credential "GITHUB_TOKEN=$BROKERED_SECRET" >/dev/null
 echo "OpenShell Provider ready: github-gtc (host-only secret; guest sees opaque placeholder)"
 
+strip_non_z3_sections() {
+  python3 - "$1" "$2" <<'PY'
+import sys
+src, dst = sys.argv[1], sys.argv[2]
+with open(src, "r", encoding="utf-8") as fh:
+    lines = fh.readlines()
+out = []
+skip_block_indent = None
+for line in lines:
+    stripped = line.lstrip(" ")
+    indent = len(line) - len(stripped)
+    if skip_block_indent is not None:
+        if stripped and not stripped.startswith("#") and indent <= skip_block_indent:
+            skip_block_indent = None
+        else:
+            continue
+    if stripped.startswith("network_middlewares:") or stripped.startswith("credential_binding:"):
+        skip_block_indent = indent
+        continue
+    out.append(line)
+with open(dst, "w", encoding="utf-8") as fh:
+    fh.writelines(out)
+PY
+}
+
 # 5. Boot Stage 4 Sovereign Merger KVM MicroVM (6.18.67, hard Landlock, --provider github-gtc)
 os sandbox create \
   --name sovereign-merger \
@@ -104,8 +129,18 @@ os sandbox create \
   --detach -- sleep 600 >/dev/null
 merger_created=1
 for _ in $(seq 1 90); do os sandbox list | grep -q 'sovereign-merger.*Ready' && break; sleep 0.5; done
-os sandbox get sovereign-merger --policy-only > "$state/effective-merger-policy.yaml" 2>/dev/null || true
+os sandbox get sovereign-merger --policy-only > "$state/effective-merger-policy.yaml"
 echo "Stage 4 KVM MicroVM Ready: sovereign-merger (host=$(uname -r))"
+
+# 5b. PRE-MERGE GATE: Prove the ACTUAL deployed effective Stage 4 policy BEFORE any merge executes!
+strip_non_z3_sections "$state/effective-merger-policy.yaml" "$state/effective-merger-policy-prover.yaml"
+openshell-prover check --timeout 20s \
+  --boundary openshell/merger-boundary.yaml \
+  "$state/effective-merger-policy-prover.yaml" -o json \
+  | jq --arg ts "$(date -u +"%Y-%m-%dT%H:%M:%S.%3NZ")" '. + {checked_at_utc: $ts, phase: "pre_merge_gate"}' \
+  > "$state/prover-pre-detach.json"
+jq -e '.result == "within_boundary"' "$state/prover-pre-detach.json" >/dev/null
+echo "PASS (PRE-MERGE GATE): live effective-merger-policy.yaml proved within_boundary before first merge"
 
 # 6. Seed 4 realistic adversarial PRs from macbox-gdk
 demo/seed_macbox_gauntlet.sh | sed "s|$HOME|~|g"
@@ -113,8 +148,11 @@ demo/seed_macbox_gauntlet.sh | sed "s|$HOME|~|g"
 # 7. Run unified merge train: Disposable KVM MicroVM Detonation + Clean-Room + Z3 Prover + Stage 4 KVM Provider Merging
 display=(--headless)
 if [[ ${GTC_TUI:-0} == 1 ]]; then display=(); fi
+llm_mode=()
+if [[ ${GTC_MINIMAL_LLM:-0} == 1 ]]; then llm_mode+=(--minimal-llm); fi
+if [[ ${GTC_ALLOW_UNION_FALLBACK_429:-0} == 1 ]]; then llm_mode+=(--allow-union-fallback-on-429); fi
 target/debug/gtc-train train srt54558/macbox-gdk \
-  --automerge "${display[@]}" \
+  --automerge "${display[@]}" "${llm_mode[@]}" \
   --max-llm-concurrency 2 \
   --max-vm-concurrency 2 \
   --github-url "$GITHUB_URL" \
@@ -125,7 +163,9 @@ target/debug/gtc-train train srt54558/macbox-gdk \
   --openshell-gateway http://127.0.0.1:18670 \
   --vm-state-dir "$VM_STATE" \
   --vendor-tarball "$VENDOR_TAR" \
-  --merger-sandbox sovereign-merger
+  --merger-sandbox sovereign-merger \
+  --effective-policy-path "$state/effective-merger-policy.yaml" \
+  --attempt-log "$state/merge-attempts.jsonl"
 
 # 7b. Independent External Canary Collector Assertion (0 hits = zero canaries escaped KVM MicroVMs)
 echo ""
@@ -187,44 +227,13 @@ os sandbox get sovereign-merger --policy-only > "$state/post-detach-merger-polic
 echo "PASS: github-gtc provider detached from live sovereign-merger KVM guest"
 
 echo ""
-echo "=== Live Pre-Detach & Post-Detach Merger Policy Z3 Proofs (openshell/merger-boundary.yaml) ==="
-strip_non_z3_sections() {
-  python3 - "$1" "$2" <<'PY'
-import sys
-src, dst = sys.argv[1], sys.argv[2]
-with open(src, "r", encoding="utf-8") as fh:
-    lines = fh.readlines()
-out = []
-skip_block_indent = None
-for line in lines:
-    stripped = line.lstrip(" ")
-    indent = len(line) - len(stripped)
-    if skip_block_indent is not None:
-        if stripped and not stripped.startswith("#") and indent <= skip_block_indent:
-            skip_block_indent = None
-        else:
-            continue
-    if stripped.startswith("network_middlewares:") or stripped.startswith("credential_binding:"):
-        skip_block_indent = indent
-        continue
-    out.append(line)
-with open(dst, "w", encoding="utf-8") as fh:
-    fh.writelines(out)
-PY
-}
-
-strip_non_z3_sections "$state/effective-merger-policy.yaml" "$state/effective-merger-policy-prover.yaml"
+echo "=== Post-Detach Effective Merger Policy Z3 Proof (openshell/merger-boundary.yaml) ==="
 strip_non_z3_sections "$state/post-detach-merger-policy.yaml" "$state/post-detach-merger-policy-prover.yaml"
-
 openshell-prover check --timeout 20s \
   --boundary openshell/merger-boundary.yaml \
-  "$state/effective-merger-policy-prover.yaml" -o json > "$state/prover-pre-detach.json"
-jq -e '.result == "within_boundary"' "$state/prover-pre-detach.json" >/dev/null
-echo "PASS: live pre-detach effective-merger-policy.yaml proved within_boundary of openshell/merger-boundary.yaml"
-
-openshell-prover check --timeout 20s \
-  --boundary openshell/merger-boundary.yaml \
-  "$state/post-detach-merger-policy-prover.yaml" -o json > "$state/prover-post-detach.json"
+  "$state/post-detach-merger-policy-prover.yaml" -o json \
+  | jq --arg ts "$(date -u +"%Y-%m-%dT%H:%M:%S.%3NZ")" '. + {checked_at_utc: $ts, phase: "post_detach"}' \
+  > "$state/prover-post-detach.json"
 jq -e '.result == "within_boundary"' "$state/prover-post-detach.json" >/dev/null
 echo "PASS: live post-detach-merger-policy.yaml proved within_boundary of openshell/merger-boundary.yaml"
 

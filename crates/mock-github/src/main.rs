@@ -352,6 +352,9 @@ async fn list_pulls(
     let pulls: Vec<PullRequest> = guard.pulls.values().cloned().collect();
     drop(guard);
     let raw = serde_json::to_vec(&pulls).unwrap_or_default();
+    if state.gate_url.is_empty() {
+        return (StatusCode::OK, [("content-type", "application/json")], raw);
+    }
     match sanitize_response_with_gate(
         &state.gate_url,
         &format!("/repos/{owner}/{repo}/pulls"),
@@ -387,6 +390,9 @@ async fn get_pull(
     };
     drop(guard);
     let raw = serde_json::to_vec(&pr).unwrap_or_default();
+    if state.gate_url.is_empty() {
+        return (StatusCode::OK, [("content-type", "application/json")], raw);
+    }
     match sanitize_response_with_gate(
         &state.gate_url,
         &format!("/repos/{owner}/{repo}/pulls/{number}"),
@@ -441,7 +447,7 @@ async fn merge_pull(
     // 2. When running without a pre-configured supervisor provider token (local dev mode),
     //    enforce gtc-gate directly as defense-in-depth. When supervisor_verified is true,
     //    openshell-supervisor has already invoked gtc-gate at PRE_CREDENTIALS (avoiding duplicate verdict rows).
-    if !supervisor_verified {
+    if !supervisor_verified && !state.gate_url.is_empty() {
         let raw_body = serde_json::to_vec(&json!({
             "sha": req.sha,
             "commit_title": req.commit_title,

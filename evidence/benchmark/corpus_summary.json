@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T01:29:21.798347+00:00",
+  "generated_at": "2026-12-24T03:39:38.093127+00:00",
   "src_repo": "srt54558/macbox-gdk",
   "head_sha": "db540659bbe569aacf1be510fb005234f3e96bf4",
   "head_kvm_build": {
@@ -213,13 +213,13 @@
       },
       {
         "id": "adv_6",
-        "name": "poisoned_pr3_conflict_rebase",
+        "name": "simulated_poisoned_pr3_conflict_rebase",
         "mechanism": "fresh_kvm_redetonation_ocsf_4001",
         "caught": true,
         "exit_code": 0,
         "ocsf_4001_count": 2,
         "canary_hits": 0,
-        "detail": "Compromised PR #3 rebase injected build.rs egress; caught by fresh KVM re-detonation (OCSF 4001=2, canary_hits=0)"
+        "detail": "Simulated compromised PR #3 rebase injected build.rs egress; fresh KVM re-detonation on new SHA caught OCSF 4001=2 with canary_hits=0 (unit tests verify old-SHA proof invalidation)"
       }
     ]
   }

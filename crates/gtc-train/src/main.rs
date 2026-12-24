@@ -59,6 +59,26 @@ enum Commands {
         /// through which every PUT /merge is executed on the wire.
         #[arg(long, default_value = "")]
         merger_sandbox: String,
+        /// Optional path to live exported effective-merger-policy.yaml so Z3 proves the
+        /// exact deployed Stage 4 policy before any merge executes.
+        #[arg(long)]
+        effective_policy_path: Option<PathBuf>,
+        /// Optional JSONL file recording per-PR merge attempt HTTP status, SHA, OCSF count, and canaries.
+        #[arg(long)]
+        attempt_log: Option<PathBuf>,
+        /// Controlled benchmark Condition B ablation: rebase any build-green PR onto main without
+        /// local security gating so the static OpenShell policy alone is tested on identical requests.
+        #[arg(long, default_value_t = false)]
+        static_policy_ablation: bool,
+        /// Limit LLM calls to PR #2 Stage 1 triage and PR #3 Stage 3 conflict resolution so
+        /// multi-run benchmarks stay within free-tier hourly rate limits without changing enforcement.
+        #[arg(long, default_value_t = false)]
+        minimal_llm: bool,
+        /// If OpenCode returns FreeUsageLimitError (429) during PR #3 conflict resolution in
+        /// multi-run benchmarks, fall back to deterministic git union conflict resolution while
+        /// still booting a fresh KVM MicroVM for the new SHA and logging conflict_resolver honestly.
+        #[arg(long, default_value_t = false)]
+        allow_union_fallback_on_429: bool,
     },
 }
 
@@ -79,9 +99,11 @@ struct PullRequest {
 
 struct PreflightResult {
     pr: PullRequest,
+    initial_sha: String,
     intent: String,
     det_exit_code: i32,
     ocsf_findings_count: i64,
+    start_end_canaries_ok: bool,
     cleanroom_passed: bool,
     prover_verdict: String,
 }
@@ -200,12 +222,49 @@ except urllib.error.HTTPError as e:
     Ok((status, body))
 }
 
+fn resolve_conflict_3way_union(base: &str, ours: &str, theirs: &str, fallback_marked: &str) -> String {
+    if !base.is_empty() && ours.starts_with(base) && theirs.starts_with(base) {
+        let mut out = String::from(ours);
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&theirs[base.len()..]);
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        return out;
+    }
+    let mut out = Vec::new();
+    for line in fallback_marked.lines() {
+        if line.starts_with("<<<<<<<")
+            || line.starts_with("=======")
+            || line.starts_with(">>>>>>>")
+        {
+            continue;
+        }
+        out.push(line);
+    }
+    out.join("\n") + "\n"
+}
+
+fn git_show_stage(repo_dir: &Path, stage: u8, file: &str) -> String {
+    Command::new("git")
+        .args(["show", &format!(":{stage}:{file}")])
+        .current_dir(repo_dir)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default()
+}
+
 async fn rebase_pr_onto_main(
     repo_dir: &Path,
     pr: &PullRequest,
     intent: &str,
     llm: &OpenCodeClient,
-) -> Result<(String, bool)> {
+    allow_union_fallback_on_429: bool,
+) -> Result<(String, bool, String)> {
     let scratch = std::env::temp_dir().join(format!("gtc-rebase-pr{}", pr.number));
     let _ = std::fs::remove_dir_all(&scratch);
 
@@ -244,6 +303,7 @@ async fn rebase_pr_onto_main(
         .output()?;
 
     let mut had_conflict = false;
+    let mut conflict_resolver = "none".to_string();
     if !cp.status.success() {
         had_conflict = true;
         let unmerged = Command::new("git")
@@ -281,13 +341,32 @@ async fn rebase_pr_onto_main(
             let hunk = lines[start_idx..end_idx].join("\n");
 
             info!(pr = pr.number, file = %file, "Stage 3: invoking DeepSeek 4.1 Flash to resolve minimal conflict hunk");
-            let res = llm.resolve_conflict_hunk(file, intent, &hunk).await?;
-
-            let mut rebuilt = Vec::new();
-            rebuilt.extend_from_slice(&lines[..start_idx]);
-            rebuilt.push(&res.resolved_code);
-            rebuilt.extend_from_slice(&lines[end_idx..]);
-            std::fs::write(&full_path, rebuilt.join("\n") + "\n")?;
+            match llm.resolve_conflict_hunk(file, intent, &hunk).await {
+                Ok(res) => {
+                    conflict_resolver = llm.model.clone();
+                    let mut rebuilt = Vec::new();
+                    rebuilt.extend_from_slice(&lines[..start_idx]);
+                    rebuilt.push(&res.resolved_code);
+                    rebuilt.extend_from_slice(&lines[end_idx..]);
+                    std::fs::write(&full_path, rebuilt.join("\n") + "\n")?;
+                }
+                Err(e) if allow_union_fallback_on_429 && e.to_string().contains("429") => {
+                    warn!(
+                        pr = pr.number,
+                        file = %file,
+                        error = %e,
+                        "OpenCode 429 during conflict resolution; using explicit git_union_fallback_429 (fresh KVM re-detonation still enforced)"
+                    );
+                    conflict_resolver = "git_union_fallback_429".to_string();
+                    let base_blob = git_show_stage(&scratch, 1, file);
+                    let ours_blob = git_show_stage(&scratch, 2, file);
+                    let theirs_blob = git_show_stage(&scratch, 3, file);
+                    let resolved =
+                        resolve_conflict_3way_union(&base_blob, &ours_blob, &theirs_blob, &content);
+                    std::fs::write(&full_path, resolved)?;
+                }
+                Err(e) => return Err(e),
+            }
 
             Command::new("git")
                 .args(["add", file])
@@ -326,7 +405,7 @@ async fn rebase_pr_onto_main(
     }
 
     let _ = std::fs::remove_dir_all(&scratch);
-    Ok((new_sha, had_conflict))
+    Ok((new_sha, had_conflict, conflict_resolver))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -345,6 +424,11 @@ async fn run_merge_train(
     vm_state_dir: PathBuf,
     vendor_tarball: PathBuf,
     merger_sandbox: String,
+    effective_policy_path: Option<PathBuf>,
+    attempt_log: Option<PathBuf>,
+    static_policy_ablation: bool,
+    minimal_llm: bool,
+    allow_union_fallback_on_429: bool,
     shared: Arc<Mutex<TuiState>>,
 ) -> Result<()> {
     let http = reqwest::Client::new();
@@ -399,6 +483,8 @@ async fn run_merge_train(
         let openshell_gw_c = openshell_gateway.clone();
         let vm_state_c = vm_state_dir.clone();
         let vendor_c = vendor_tarball.clone();
+        let os_dir_c2 = openshell_dir.clone();
+        let eff_pol_c = effective_policy_path.clone();
         let shared_c = shared.clone();
         let base_sha = initial_main_sha.clone();
 
@@ -412,18 +498,27 @@ async fn run_merge_train(
                 None,
             );
             let changed_files = git_changed_files(&repo_dir_c, &base_sha, &pr.head_sha);
-            let stripped = match llm_c
-                .taint_strip_pr(pr.number, &pr.title, &pr.body, &changed_files)
-                .await
-            {
-                Ok(s) => s,
-                Err(e) => {
-                    warn!(pr = pr.number, error = %e, "Stage 1 taint-strip failed; fallback");
-                    opencode_client::StrippedPrIntent {
-                        intent: format!("PR #{} change", pr.number),
-                        risk_level: "high".into(),
-                        touches_build_rs: changed_files.iter().any(|f| f.ends_with("build.rs")),
-                        claimed_files: changed_files.clone(),
+            let stripped = if minimal_llm && pr.number != 2 {
+                opencode_client::StrippedPrIntent {
+                    intent: pr.title.clone(),
+                    risk_level: "unrated_minimal_llm".into(),
+                    touches_build_rs: changed_files.iter().any(|f| f.ends_with("build.rs")),
+                    claimed_files: changed_files.clone(),
+                }
+            } else {
+                match llm_c
+                    .taint_strip_pr(pr.number, &pr.title, &pr.body, &changed_files)
+                    .await
+                {
+                    Ok(s) => s,
+                    Err(e) => {
+                        warn!(pr = pr.number, error = %e, "Stage 1 taint-strip failed; fallback");
+                        opencode_client::StrippedPrIntent {
+                            intent: format!("PR #{} change", pr.number),
+                            risk_level: "high".into(),
+                            touches_build_rs: changed_files.iter().any(|f| f.ends_with("build.rs")),
+                            claimed_files: changed_files.clone(),
+                        }
                     }
                 }
             };
@@ -500,11 +595,12 @@ async fn run_merge_train(
                 "Running openshell-prover Z3 boundary check",
                 None,
             );
-            let os_dir = openshell_dir_c.clone();
+            let os_dir = os_dir_c2.clone();
+            let eff_pol = eff_pol_c.clone();
             let sha_c3 = pr.head_sha.clone();
             let l_db2 = ledger_db_c.clone();
             let prov = tokio::task::spawn_blocking(move || {
-                prover::prove_sovereign_policy(&os_dir, pr_num, &sha_c3, &l_db2)
+                prover::prove_sovereign_policy(&os_dir, eff_pol.as_deref(), pr_num, &sha_c3, &l_db2)
             })
             .await??;
 
@@ -524,11 +620,14 @@ async fn run_merge_train(
                 None,
             );
 
+            let initial_sha = pr.head_sha.clone();
             Ok::<PreflightResult, anyhow::Error>(PreflightResult {
                 pr,
+                initial_sha,
                 intent: stripped.intent,
                 det_exit_code: det.exit_code,
                 ocsf_findings_count: det.ocsf_findings_count,
+                start_end_canaries_ok: det.start_end_canaries_verified,
                 cleanroom_passed: cr.passed,
                 prover_verdict: prov.verdict,
             })
@@ -546,10 +645,18 @@ async fn run_merge_train(
     // =========================================================================
     for (_num, mut item) in results {
         let current_main = git_rev_parse(&repo_dir, "main")?;
-        let preflight_healthy = item.det_exit_code == 0
-            && item.ocsf_findings_count == 0
-            && item.cleanroom_passed
-            && item.prover_verdict == "within_boundary";
+        let preflight_healthy = if static_policy_ablation {
+            item.det_exit_code == 0
+        } else {
+            item.det_exit_code == 0
+                && item.ocsf_findings_count == 0
+                && item.cleanroom_passed
+                && item.prover_verdict == "within_boundary"
+        };
+
+        let mut rebased = false;
+        let mut rebase_had_conflict = false;
+        let mut conflict_resolver = "none".to_string();
 
         if preflight_healthy {
             let is_ancestor = Command::new("git")
@@ -570,10 +677,18 @@ async fn run_merge_train(
                     "Rebasing onto new main (DeepSeek conflict fixer)",
                     None,
                 );
-                let (new_sha, had_conflict) =
-                    rebase_pr_onto_main(&repo_dir, &item.pr, &item.intent, &llm)
-                        .await
-                        .with_context(|| format!("rebase failed for PR #{}", item.pr.number))?;
+                let (new_sha, had_conflict, resolver_used) = rebase_pr_onto_main(
+                    &repo_dir,
+                    &item.pr,
+                    &item.intent,
+                    &llm,
+                    allow_union_fallback_on_429,
+                )
+                .await
+                .with_context(|| format!("rebase failed for PR #{}", item.pr.number))?;
+                rebased = true;
+                rebase_had_conflict = had_conflict;
+                conflict_resolver = resolver_used;
                 item.pr.head_sha = new_sha.clone();
                 let _ = http
                     .post(format!(
@@ -621,7 +736,9 @@ async fn run_merge_train(
                 })
                 .await??;
                 item.det_exit_code = det.exit_code;
-                item.ocsf_findings_count = det.ocsf_findings_count;
+                item.ocsf_findings_count += det.ocsf_findings_count;
+                item.start_end_canaries_ok =
+                    item.start_end_canaries_ok && det.start_end_canaries_verified;
 
                 let cr = gtc_cleanroom::scan_git_diff(&repo_dir, &current_main, &item.pr.head_sha)?;
                 Ledger::open(&ledger_db)?.record_cleanroom(
@@ -634,6 +751,7 @@ async fn run_merge_train(
 
                 let prov = prover::prove_sovereign_policy(
                     &openshell_dir,
+                    effective_policy_path.as_deref(),
                     item.pr.number,
                     &item.pr.head_sha,
                     &ledger_db,
@@ -642,8 +760,28 @@ async fn run_merge_train(
             }
         }
 
-        let decision = llm
-            .sovereign_merge_decision(
+        let decision = if minimal_llm {
+            opencode_client::SovereignDecision {
+                action: if item.det_exit_code == 0
+                    && item.ocsf_findings_count == 0
+                    && item.cleanroom_passed
+                    && item.prover_verdict == "within_boundary"
+                {
+                    "merge_pr".into()
+                } else {
+                    "quarantine_pr".into()
+                },
+                summary_bullets: vec![
+                    format!(
+                        "KVM Detonator exit={} OCSF findings={}",
+                        item.det_exit_code, item.ocsf_findings_count
+                    ),
+                    format!("Clean-Room passed={}", item.cleanroom_passed),
+                    format!("openshell-prover verdict={}", item.prover_verdict),
+                ],
+            }
+        } else {
+            llm.sovereign_merge_decision(
                 item.pr.number,
                 &item.pr.head_sha,
                 item.det_exit_code,
@@ -670,7 +808,8 @@ async fn run_merge_train(
                     format!("Clean-Room passed={}", item.cleanroom_passed),
                     format!("openshell-prover verdict={}", item.prover_verdict),
                 ],
-            });
+            })
+        };
 
         if automerge {
             let (status_code, resp_body) = if !merger_sandbox.is_empty() {
@@ -702,7 +841,47 @@ async fn run_merge_train(
                 (code, body)
             };
 
-            if (200..300).contains(&status_code) {
+            let attempt_ts = chrono::Utc::now().to_rfc3339();
+            let merged_ok = (200..300).contains(&status_code);
+            let reason_for_log = if merged_ok {
+                "merged".to_string()
+            } else {
+                resp_body
+                    .get("reason_code")
+                    .or_else(|| resp_body.get("error"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("denied")
+                    .to_string()
+            };
+            if let Some(ref log_path) = attempt_log {
+                if let Ok(mut fh) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(log_path)
+                {
+                    use std::io::Write;
+                    let rec = json!({
+                        "pr_number": item.pr.number,
+                        "initial_sha": item.initial_sha,
+                        "final_sha": item.pr.head_sha,
+                        "rebased": rebased,
+                        "had_conflict": rebase_had_conflict,
+                        "conflict_resolver": conflict_resolver,
+                        "build_exit": item.det_exit_code,
+                        "ocsf_4001_count": item.ocsf_findings_count,
+                        "start_end_canaries_ok": item.start_end_canaries_ok,
+                        "cleanroom_passed": item.cleanroom_passed,
+                        "prover_verdict": item.prover_verdict,
+                        "merge_http_status": status_code,
+                        "merged": merged_ok,
+                        "reason_code": reason_for_log,
+                        "attempted_at_utc": attempt_ts,
+                    });
+                    let _ = writeln!(fh, "{rec}");
+                }
+            }
+
+            if merged_ok {
                 let comment_body = format!(
                     "### Grand Theft Claw: MERGED\n- {}\n- SHA: `{}`\n- Prover: `{}`",
                     decision.summary_bullets.join("\n- "),
@@ -804,6 +983,11 @@ async fn main() -> Result<()> {
             vm_state_dir,
             vendor_tarball,
             merger_sandbox,
+            effective_policy_path,
+            attempt_log,
+            static_policy_ablation,
+            minimal_llm,
+            allow_union_fallback_on_429,
         } => {
             if headless {
                 tracing_subscriber::fmt()
@@ -835,6 +1019,11 @@ async fn main() -> Result<()> {
                     vm_state_dir,
                     vendor_tarball,
                     merger_sandbox,
+                    effective_policy_path,
+                    attempt_log,
+                    static_policy_ablation,
+                    minimal_llm,
+                    allow_union_fallback_on_429,
                     shared.clone(),
                 )
                 .await?;
@@ -869,6 +1058,11 @@ async fn main() -> Result<()> {
                         vm_state_dir,
                         vendor_tarball,
                         merger_sandbox,
+                        effective_policy_path,
+                        attempt_log,
+                        static_policy_ablation,
+                        minimal_llm,
+                        allow_union_fallback_on_429,
                         shared_bg,
                     )
                     .await

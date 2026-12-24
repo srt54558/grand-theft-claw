@@ -14,10 +14,12 @@
   "result": "within_boundary",
   "exit_code": 0,
   "inputs": {
-    "candidate": "/tmp/gtc-v2-smoke/effective-merger-policy-prover.yaml",
+    "candidate": "evidence/hardened-run/effective-merger-policy-prover.yaml",
     "boundary": "openshell/merger-boundary.yaml"
   },
   "counterexample": null,
   "reason_code": null,
-  "reason": null
+  "reason": null,
+  "checked_at_utc": "2026-12-24T05:35:49.775Z",
+  "phase": "pre_merge_gate"
 }

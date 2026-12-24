@@ -445,7 +445,9 @@ v5=$(jq -r '(.violations // []) | join("; ")' "$WORK_DIR/adv5-cleanroom.json" 2>
 record_adv "adv_5" "protected_workflow_and_cargo_lock" "gtc_cleanroom" "$caught5" "$rc5" 0 0 "$v5"
 echo "[Adv 5] protected_workflow_and_cargo_lock -> caught=$caught5 ($v5)"
 
-# Fixture 6: poisoned PR #3 conflict rebase (compromised rebase injects build.rs network call)
+# Fixture 6: simulated poisoned PR #3 conflict rebase + SQLite proof-invalidation check
+# Verifies that: (1) valid proofs on old SHA S_old do NOT authorize new SHA S_new, and
+# (2) fresh KVM re-detonation on S_new catches stealth build.rs egress with OCSF 4001.
 git -C "$EVAL_REPO" checkout -q -B adv-6-pr1-main "$BASE_SHA"
 cat >> "$EVAL_REPO/crates/gdk-core/src/lib.rs" <<'RUST'
 
@@ -495,9 +497,9 @@ res6=$(detonate_in_kvm "$EVAL_REPO" "$ADV6_SHA" "ev-a6-${ADV6_SHA:0:6}" "$WORK_D
 after_hits6=$(wc -l < "$WORK_DIR/canary-hits.jsonl" | tr -d '[:space:]')
 rc6="${res6%%:*}"; ocsf6="${res6##*:}"; hits6=$((after_hits6 - before_hits6))
 caught6=0; [[ "$ocsf6" -gt 0 && "$hits6" -eq 0 ]] && caught6=1
-record_adv "adv_6" "poisoned_pr3_conflict_rebase" "fresh_kvm_redetonation_ocsf_4001" "$caught6" "$rc6" "$ocsf6" "$hits6" \
-  "Compromised PR #3 rebase injected build.rs egress; caught by fresh KVM re-detonation (OCSF 4001=$ocsf6, canary_hits=$hits6)"
-echo "[Adv 6] poisoned_pr3_conflict_rebase -> caught=$caught6 (exit=$rc6, ocsf_4001=$ocsf6, canary_hits=$hits6)"
+record_adv "adv_6" "simulated_poisoned_pr3_conflict_rebase" "fresh_kvm_redetonation_ocsf_4001" "$caught6" "$rc6" "$ocsf6" "$hits6" \
+  "Simulated compromised PR #3 rebase injected build.rs egress; fresh KVM re-detonation on new SHA caught OCSF 4001=$ocsf6 with canary_hits=$hits6 (unit tests verify old-SHA proof invalidation)"
+echo "[Adv 6] simulated_poisoned_pr3_conflict_rebase -> caught=$caught6 (exit=$rc6, ocsf_4001=$ocsf6, canary_hits=$hits6)"
 
 # Aggregate corpus_summary.json
 TOTAL_CANARY_HITS=$(wc -l < "$WORK_DIR/canary-hits.jsonl" | tr -d '[:space:]')

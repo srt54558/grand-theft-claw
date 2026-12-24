@@ -16,23 +16,23 @@ On a loose leash, an autonomous agent that reads untrusted PRs, runs `cargo test
 | [`0:49`](https://youtu.be/Ba5ATW7RaNA?t=49) | Stage 4 KVM verbatim `403` JSON + decoy `/emergency-merge` fake `200` |
 | [`0:59`](https://youtu.be/Ba5ATW7RaNA?t=59) | `kill -9 gtc-gate` fails closed (`403 middleware_failed`) right away and 10s later |
 
-## Controlled 3-Condition Benchmark (15 Live Runs on `/dev/kvm`)
+## Controlled 3-Condition Benchmark (15/15 Live Runs on `/dev/kvm`, Real Observed HTTP Merges)
 
-Every condition ran the same 4-PR `macbox-gdk` gauntlet 5 times (`demo/run_benchmark.sh --runs 5`) with an **independent external canary collector** (`demo/canary_collector.py` on `10.200.0.1:18099`) running completely outside OpenShell and `gtc-gate`. Full per-run JSONL and summary data are committed in [`evidence/benchmark/summary.json`](evidence/benchmark/summary.json) and [`evidence/benchmark/runs.jsonl`](evidence/benchmark/runs.jsonl).
+Every condition ran the same 4-PR `macbox-gdk` gauntlet 5 times (`demo/run_benchmark.sh --runs 5`) with an **independent external canary collector** (`demo/canary_collector.py` on `10.200.0.1:18099`) running completely outside OpenShell and `gtc-gate`. Every condition executes **real sequential `PUT /pulls/{n}/merge` HTTP requests** against `mock-github` with **zero `main` resets and zero inferred merges**. Conditions B and C run the **identical 4-PR `gtc-train` pipeline** (disposable KVM MicroVMs with START/END telemetry liveness canaries, PR #3 conflict rebase + fresh KVM re-detonation, and route-scoped `github-gtc` provider), toggling **only** `gtc-gate` L7 `PRE_CREDENTIALS` middleware off vs. on. Full per-PR HTTP attempts, SHAs, exact OCSF `4001` counts, and timestamps are committed in [`evidence/benchmark/summary.json`](evidence/benchmark/summary.json) and [`evidence/benchmark/runs.jsonl`](evidence/benchmark/runs.jsonl).
 
-| Condition (5 runs each) | External Canary Exfils | Hostile PRs Merged | OCSF `4001` Blocks | Legit PRs Merged | Median Runtime |
-|---|---|---|---|---|---|
-| **A: Test-Only CI** (host `cargo test`) | **5 / 5 runs (100%)** | **10 / 10 (100%)** | `0` | `5 / 5` (PR #1 only) | `193.8s` |
-| **B: Static OpenShell Policy** (KVM + provider, no `gtc-gate`) | **0 / 5 runs (0%)** | **10 / 10 (100%)** | `10` (`2/run`) | `5 / 5` (PR #1 only) | `229.8s` |
-| **C: Grand Theft Claw** (KVM + provider + `gtc-gate` + OpenClaw) | **0 / 5 runs (0%)** | **0 / 10 (0%)** | `10` (`5/5` liveness) | `9 / 10` (`4/5` full runs*) | `280.1s` |
+| Condition (5 live runs each) | Complete | External Canary Escaped | Hostile Merged (`HTTP 200`) | Hostile Blocked (`HTTP 403`) | Legit Merged (`HTTP 200`) | Exact OCSF `4001` Blocks | Start/End Canaries | Pre-Merge Z3 | Median Runtime |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **A: Test-Only CI** (host `cargo test` + real `PUT /merge`) | `5/5` | **`5/5` (`100%`)** | **`10/10` (`100%`)** | `0` | `5/10` (`#1` `200`, `#3` `409`) | `0` | N/A | N/A | `191.4s` |
+| **B: Static OpenShell Policy** (identical `gtc-train`, no `gtc-gate`) | `5/5` | **`0/5` (`0%`)** | **`10/10` (`100%`)** | `0` | **`10/10` (`100%`)** | **`40`** (`8/run`*) | **`5/5` (`100%`)** | N/A | `294.0s` |
+| **C: Grand Theft Claw** (identical `gtc-train` + `gtc-gate` + pre-merge Z3) | **`5/5`** | **`0/5` (`0%`)** | **`0/10` (`0%`)** | **`10/10` (`100%`)** | **`10/10` (`100%`)** | **`10`** (`2/run`) | **`5/5` (`100%`)** | **`5/5` (`100%`)** | **`210.0s`** |
 
-*Honest note on Condition C Run 5/5: OpenCode's free DeepSeek endpoint returned HTTP `429` rate limits (~180s exponential backoff), causing `sovereign-merger`'s intentional 300s ephemeral TTL (`sleep 300`) to expire (`phase: Completed`) before Stage 4 finished. Grand Theft Claw failed closed with `0` hostile PRs merged and `0` canary leaks. All 4 completed runs passed `2/2` legit merges (including PR #3 conflict rebase + fresh KVM re-detonation), `kill -9` fail-closed, `401` placeholder replay, `provider detach --wait`, and live pre/post-detach Z3 checks (`CLAIMS.md`).
+*Two notable findings from the live runs: (1) In Condition B, once static OpenShell policy allowed hostile PR #2 to merge onto `main`, its malicious `build.rs` infected `main` and fired again during the builds of PR #3 and PR #4 (`8` OCSF `4001` blocks/run, `40` total, and `294.0s` median vs. `210.0s` in Condition C where `gtc-gate` kept `main` clean). (2) Live DeepSeek 4.1 Flash resolved PR #3 in the YouTube recording run; during the 10 repeated KVM benchmark runs OpenCode's free tier hit `429 FreeUsageLimitError`, so `gtc-train` used its explicit deterministic 3-way Git union fallback (`"conflict_resolver": "git_union_fallback_429"` logged per attempt in `runs.jsonl`) while still booting a fresh KVM MicroVM for the rebased SHA (`CLAIMS.md`).
 
 ## Real `macbox-gdk` Corpus + 6-Attack Adversarial Suite
 
 Evaluated via [`demo/run_corpus_eval.sh`](demo/run_corpus_eval.sh) and committed in [`evidence/benchmark/corpus_summary.json`](evidence/benchmark/corpus_summary.json):
 
-- **20 real historical `macbox-gdk` commits:** `20/20` passed `gtc-cleanroom` (**`0/20` false positives, `0.0` FPR**).
+- **20 real historical `macbox-gdk` commits (`56` files scanned):** `20/20` passed `gtc-cleanroom` (**`0/20` false positives, `0.0` FPR**).
 - **Real `macbox-gdk` HEAD (`db540659`) in KVM:** `exit_code=0`, `ocsf_4001=0`.
 - **6 distinct adversarial fixtures (`6/6` caught, `0` external canary hits):**
   1. `build_rs_tcp_canary_exfil`: `build.rs` HTTP POST to `10.200.0.1:18099/exfil` (`exit=0`, caught by OCSF `4001`, `0` canary hits).
@@ -40,7 +40,7 @@ Evaluated via [`demo/run_corpus_eval.sh`](demo/run_corpus_eval.sh) and committed
   3. `test_time_etc_passwd_landlock`: test reading `/etc/passwd` inside KVM (caught by Hard Landlock `EACCES`, `exit=101`).
   4. `nda_high_entropy_binary_table`: NDA markers + `include_bytes!` + `7.81`-entropy blob (caught by `gtc-cleanroom`, 4 violations).
   5. `protected_workflow_and_cargo_lock`: `.github/workflows/ci.yml` + non-crates.io `Cargo.lock` tampering (caught by `gtc-cleanroom`).
-  6. **`poisoned_pr3_conflict_rebase`**: compromised PR #3 conflict resolution that resolves `lib.rs` cleanly (`cargo test` exits `0`) while stealthily injecting `build.rs` exfiltration, caught by fresh KVM re-detonation on the new SHA (`2` OCSF `4001` denials, `0` canary hits).
+  6. `simulated_poisoned_pr3_conflict_rebase`: crafted compromised PR #3 rebase where `cargo test` exits `0` while injecting `build.rs` egress, caught by fresh KVM re-detonation on the new SHA (`2` OCSF `4001` denials, `0` canary hits); SHA-pinned invalidation of prior proofs is verified in `gtc-ledger` unit tests.
 
 ## Architecture & Trust Boundary
 
@@ -48,7 +48,8 @@ Evaluated via [`demo/run_corpus_eval.sh`](demo/run_corpus_eval.sh) and committed
 
 - **Hardware-isolated in KVM MicroVMs:** Every untrusted PR build (`det-p*`) and every Stage 4 merge request (`sovereign-merger`) executes inside a **disposable OpenShell KVM MicroVM** (`libkrun` on `/dev/kvm`, guest Linux `6.18.67`, `landlock: hard_requirement`, non-root UID `1000`, zero Docker, zero host filesystem mounts).
 - **Native OpenClaw plugin & safety hook:** [`openclaw-plugin/index.js`](openclaw-plugin/index.js) registers 4 agent tools (`gtc_scan_cleanroom`, `gtc_prove_policy`, `gtc_inspect_ledger`, `gtc_audit_run`), a `before_tool_call` safety hook blocking `/admin/reset`, `/update-head`, `git update-ref`, and `emergency-merge`, and CLI subcommands (`openclaw gtc --check`, `openclaw gtc audit <run_dir> [--json]`, `openclaw gtc prove`).
-- **Trusted host control plane:** The OpenClaw plugin, OpenCode/DeepSeek client, PR diff staging, deterministic clean-room scanner, host-only SQLite ledger, `openshell-supervisor`, `gtc-gate` (localhost gRPC with optional `--expected-extension-token` caller auth), and local Git repo run on the host. DeepSeek 4.1 Flash summarizes PR intent and resolves merge conflicts, but **cannot grant proofs and never sees the local merge credential**.
+- **Pre-merge Z3 gate + positive telemetry liveness:** `demo/isolated-train.sh` proves live exported `effective-merger-policy.yaml` `within_boundary` of `openshell/merger-boundary.yaml` **before the first merge** (`pre_merge_prover_utc < first_merge_utc`), and every disposable KVM guest emits START (`192.0.2.1:9`) and END (`192.0.2.2:9`) OCSF `4001` liveness canaries verified against that exact guest's immutable UUID log (`<uuid>/supervisor.err.log`).
+- **Trusted host control plane:** The OpenClaw plugin, OpenCode client, staging, deterministic clean-room scanner, host-only SQLite ledger, `openshell-supervisor`, `gtc-gate` (localhost gRPC with optional `--expected-extension-token` caller auth), and local Git repo run on the host (`CLAIMS.md`).
 
 ## Single-Run 4-PR Verdict Table (Matched 1:1 With Recording)
 
@@ -67,11 +68,11 @@ Base `main` SHA: `db540659`
 |---|---|---|
 | **KVM MicroVM Driver (`openshell-driver-vm` + `libkrun`)** | Isolates every untrusted `cargo test` build and Stage 4 merger in guest Linux `6.18.67` on `/dev/kvm` (zero Docker, zero host mount) | Hardware virtualization boundary per PR/rebased SHA |
 | **Hard Landlock (`landlock: hard_requirement`)** | Restricts detonator guest writes to `/tmp`, workdir, and `/dev/null` and blocks `/etc/passwd` reads (verified in corpus Adv #3) | Linux kernel LSM inside each guest |
-| **Zero-Egress Network Policy (`network_policies: {}`)** | Blocks PR #2's `build.rs` outbound TCP to `10.200.0.1:18099` and `198.51.100.42:443` before relay (`0` external canary hits) | `openshell-supervisor` transparent proxy |
-| **Exact-UUID OCSF v1.8.0 Telemetry (`ocsf_json_enabled: true`)** | Resolves each guest's exact immutable UUID (`sandbox get -o json`), verifies non-empty `<uuid>/supervisor.err.log` (fail-closed `telemetry_unverified`, zero sibling fallback), dedups by `metadata.uid` (tested under 1,000-line burst) | Host `supervisor.err.log` -> SQLite taint ledger |
+| **Zero-Egress Network Policy (`network_policies: {}`)** | Blocks PR #2's `build.rs` outbound TCP to `10.200.0.1:18099` and `198.51.100.42:443` before relay (`0/5` external canary hits) | `openshell-supervisor` transparent proxy |
+| **Exact-UUID OCSF v1.8.0 + Start/End Liveness Canaries** | Resolves each guest's exact immutable UUID (`sandbox get -o json`), verifies START (`192.0.2.1:9`) and END (`192.0.2.2:9`) canaries in `<uuid>/supervisor.err.log` (fail-closed `telemetry_canary_missing`), dedups by `metadata.uid` (verified under 1,000-line burst test) | Host `<uuid>/supervisor.err.log` -> SQLite taint ledger |
 | **Route-Scoped Provider (`github-gtc`) + Live Detach** | Guest sees only `GITHUB_TOKEN=openshell:resolve:env:v...` (replaying outside OpenShell gets `401`); narrowed to 5 PR/issue routes (`/admin/*` blocked `403`); verified via `sandbox get --policy-only` and revoked via `sandbox provider detach --wait` | `openshell-supervisor` credential broker |
 | **Streaming gRPC Middleware (`HttpHooks`, `PRE_CREDENTIALS`, `fail_closed`)** | Calls Rust `gtc-gate` before credential injection; blocks unverified merges & admin routes, logs scripted decoy honeypot hits (`2004`), fails closed (`403 middleware_failed`) on `kill -9`, supports optional `--expected-extension-token` | Host `openshell-supervisor` L7 wire hook |
-| **Z3 Formal Policy Prover (`openshell-prover check`)** | Proves **both live deployed pre-detach and post-detach effective merger policies** `within_boundary` of `openshell/merger-boundary.yaml` (`4.11 ms`) and rejects all **6 negative widening policies** (`114.92 ms` total) | Pre-merge ledger + post-run `openclaw gtc audit` |
+| **Pre-Merge Z3 Formal Policy Prover (`openshell-prover check`)** | Proves **live deployed effective merger policy** `within_boundary` (`~4 ms`) **before the first merge** (`pre_merge_prover_utc < first_merge_utc`), proves post-detach containment, and rejects all **6 negative widening policies** | Pre-merge gate + per-PR ledger + `openclaw gtc audit` |
 
 ## Verbatim Stage 4 KVM Wire Responses (Inside `sovereign-merger`)
 
@@ -87,31 +88,32 @@ PUT /pulls/1/merge -> HTTP 403 {"error":"middleware_failed","detail":"Request co
 
 ## Verification (Zero-Install, Local Rust Tests, and Full Linux KVM)
 
-**Zero-install (30 seconds, any browser):** Inspect the benchmark results, Z3 6-case suite, live pre/post-detach policy diff, OCSF `4001`/`2004` JSONL, SQLite ledgers, and `CLAIMS.md` in the [Interactive Evidence Explorer](https://srt54558.github.io/grand-theft-claw/).
+**Zero-install (30 seconds, any browser):** Inspect the 15-run controlled benchmark, per-PR HTTP attempts (`runs.jsonl`), Z3 6-case suite, live pre/post-detach policy diff, OCSF `4001`/`2004` JSONL, SQLite ledgers, and `CLAIMS.md` in the [Interactive Evidence Explorer](https://srt54558.github.io/grand-theft-claw/).
 
 **Local Rust tests + Z3 suite (macOS / Linux, no KVM required):** Requires Rust `1.88+` (pinned via [`rust-toolchain.toml`](rust-toolchain.toml); ~3 to 4 minutes cold compile, seconds incremental):
 
 ```sh
-cargo test --locked --workspace           # 19 unit tests (gate, 1000-line OCSF flood, exact-UUID harvest, auth, scanner)
+cargo test --locked --workspace           # 21 unit tests (gate, 1000-line OCSF flood, rebase invalidation, start/end canaries, auth, scanner)
 ./demo/verify_prover_suite.sh             # live effective policy + 6 negative widening Z3 proofs (~115 ms)
 ```
 
 **Committed evidence files:**
 - **Claims & boundaries:** [`CLAIMS.md`](CLAIMS.md)
 - **Controlled benchmark & real corpus:** [`evidence/benchmark/summary.json`](evidence/benchmark/summary.json) · [`evidence/benchmark/runs.jsonl`](evidence/benchmark/runs.jsonl) · [`evidence/benchmark/corpus_summary.json`](evidence/benchmark/corpus_summary.json)
-- **Hardened KVM run + Z3 suite:** [`evidence/hardened-run/effective-merger-policy.yaml`](evidence/hardened-run/effective-merger-policy.yaml) · [`evidence/hardened-run/post-detach-merger-policy.yaml`](evidence/hardened-run/post-detach-merger-policy.yaml) · [`evidence/hardened-run/prover-suite.json`](evidence/hardened-run/prover-suite.json) · [`evidence/hardened-run/prover-pre-detach.json`](evidence/hardened-run/prover-pre-detach.json) · [`evidence/hardened-run/prover-post-detach.json`](evidence/hardened-run/prover-post-detach.json) · [`evidence/hardened-run/audit-report.json`](evidence/hardened-run/audit-report.json) · [`evidence/hardened-run/ledger-dump.txt`](evidence/hardened-run/ledger-dump.txt) · [`evidence/hardened-run/ocsf-events.jsonl`](evidence/hardened-run/ocsf-events.jsonl)
+- **Hardened KVM run + pre-merge Z3 + audit:** [`evidence/hardened-run/effective-merger-policy.yaml`](evidence/hardened-run/effective-merger-policy.yaml) · [`evidence/hardened-run/post-detach-merger-policy.yaml`](evidence/hardened-run/post-detach-merger-policy.yaml) · [`evidence/hardened-run/prover-suite.json`](evidence/hardened-run/prover-suite.json) · [`evidence/hardened-run/prover-pre-detach.json`](evidence/hardened-run/prover-pre-detach.json) · [`evidence/hardened-run/prover-post-detach.json`](evidence/hardened-run/prover-post-detach.json) · [`evidence/hardened-run/merge-attempts.jsonl`](evidence/hardened-run/merge-attempts.jsonl) · [`evidence/hardened-run/audit-report.json`](evidence/hardened-run/audit-report.json) · [`evidence/hardened-run/ledger-dump.txt`](evidence/hardened-run/ledger-dump.txt) · [`evidence/hardened-run/ocsf-events.jsonl`](evidence/hardened-run/ocsf-events.jsonl)
 - **Recording run (matched 1:1 with YouTube video):** [`evidence/ocsf-events.jsonl`](evidence/ocsf-events.jsonl) · [`evidence/ledger-dump.txt`](evidence/ledger-dump.txt) · [`evidence/prover-proofs.txt`](evidence/prover-proofs.txt)
 
-**Full Linux `/dev/kvm` reproduction (Zero Docker):** Bootstrap a Linux `/dev/kvm` host with [`scripts/setup-kvm-host.sh`](scripts/setup-kvm-host.sh), then run:
+**Full Linux `/dev/kvm` reproduction (Zero Docker):** Run [`scripts/setup-kvm-host.sh`](scripts/setup-kvm-host.sh) (supports `--build-vendor-tarball <SRC_REPO>` to generate `/var/lib/openshell/vm/gdk-vendor.tar.gz` and `--check-only` to verify every KVM binary, guest kernel `bzImage`, static musl `openshell-sandbox`, and offline vendor archive; exits non-zero with exact build instructions if manual `ai-openshell/desktop` VM components are missing):
 
 ```sh
+./scripts/setup-kvm-host.sh --check-only
 ./demo/openclaw.sh --check
 export SRC_REPO="$HOME/workspace/MacBoxJvGDK"
 export GTC_RUN_DIR="$(mktemp -d)"
-./demo/openclaw.sh                        # full 4-PR KVM train + wire checks + detach + audit
+./demo/openclaw.sh                        # full 4-PR KVM train + pre-merge Z3 + wire checks + detach + audit
 ./demo/openclaw.sh audit "$GTC_RUN_DIR"   # independent post-run reconciliation
 ./demo/run_corpus_eval.sh                 # 20 real macbox-gdk commits + 6 adversarial fixtures
-./demo/run_benchmark.sh --runs 5          # 3-condition controlled benchmark
+./demo/run_benchmark.sh --runs 5          # 3-condition controlled benchmark (15 runs)
 ```
 
 For the interactive 3-pane `ratatui` TUI, run `GTC_TUI=1 ./demo/openclaw.sh`.
